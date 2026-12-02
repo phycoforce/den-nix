@@ -36,7 +36,7 @@
 
         actionlint.enable = true;
 
-        # tools/flake-gate (the plan-gate.sh shadow port).
+        # tools/flake-gate.
         gofmt.enable = true;
         govet.enable = true;
 

@@ -7,7 +7,7 @@
 # inputs (e.g. den + flake-file) would otherwise deadlock individually.
 #
 # Modes:
-#   flake-update.sh [inputs...]            local: plan-gate + write-flake regen
+#   flake-update.sh [inputs...]            local: flake-gate + write-flake regen
 #   flake-update.sh --ci [inputs...]       CI: + flake check, fmt-check, lint;
 #                                          emits GITHUB_OUTPUT + summary files
 #   flake-update.sh --build [inputs...]    local + one real toplevel build,
@@ -72,18 +72,16 @@ cp -p flake.lock "$snapshot"
 cp -p flake.lock "$good"
 trap 'rm -rf "$workdir"' EXIT
 
-# flake-gate shadow (Go port of plan-gate.sh, not authoritative yet): built
-# once BEFORE any lock mutation so every gate() compares the same binary; a
-# failed build only disables the shadow. FLAKE_GATE_SHADOW=0 opts out.
-FLAKE_GATE_SHADOW_BIN=""
-SHADOW_AGREED=0
-SHADOW_DISAGREED=0
-if [ "${FLAKE_GATE_SHADOW:-1}" != "0" ]; then
-  if nix build .#flake-gate -o "$workdir/flake-gate" "${NIX_FLAGS[@]}" >"$workdir/shadow-build.log" 2>&1; then
-    FLAKE_GATE_SHADOW_BIN="$workdir/flake-gate/bin/flake-gate"
-  else
-    echo "?? flake-update: flake-gate shadow build failed; shadow disabled this run." >&2
+# The gate is built once, BEFORE any lock mutation, so every gate() runs the
+# same binary and a candidate lock can never break the gate itself.
+GATE_BIN="$workdir/flake-gate/bin/flake-gate"
+if ! nix build .#flake-gate -o "$workdir/flake-gate" "${NIX_FLAGS[@]}" >"$workdir/gate-build.log" 2>&1; then
+  tail -n 40 "$workdir/gate-build.log" >&2
+  echo "!! flake-update: flake-gate failed to build at the current lock; nothing was gated." >&2
+  if [ "$MODE" = "ci" ]; then
+    echo "::error title=flake-update::flake-gate failed to build at the current lock; nothing was gated."
   fi
+  exit 1
 fi
 
 declare -A RESULT REASON NEWREV
@@ -103,10 +101,10 @@ bump() { # bump <lockfile-out-of-band-log> <inputs...>; fails on rate-limit lies
   fi
 }
 
-gate_reason() { # gate_reason <plan-gate-stderr>: one classified line for hold()
+gate_reason() { # gate_reason <gate-stderr>: one classified line for hold()
   local err="$1" kind class pnames reasons=() joined line detail
   if grep -q '^!! plan-gate: evaluation failed' "$err"; then
-    # plan-gate's "   eval: <class> - <detail>" line; the last one, so a
+    # the gate's "   eval: <class> - <detail>" line; the last one, so a
     # look-alike line inside nix's own trace never wins.
     line="$(sed -nE 's/^   eval: //p' "$err" | tail -1)"
     class="${line%% - *}"; detail="${line#* - }"
@@ -120,7 +118,7 @@ gate_reason() { # gate_reason <plan-gate-stderr>: one classified line for hold()
     esac
     return
   fi
-  # Grouped by plan-gate's per-row Hydra verdict: whether a hold self-heals is
+  # Grouped by the gate's per-row Hydra verdict: whether a hold self-heals is
   # what the reader of a commit body or annotation needs first.
   for kind in blocked new; do
     for class in failed-upstream hydra-pending no-hydra-job inconclusive; do
@@ -150,7 +148,7 @@ gate_reason() { # gate_reason <plan-gate-stderr>: one classified line for hold()
   echo "${joined%; }"
 }
 
-# cannot_judge <lock-to-restore> <why> [plan-gate-stderr]: an exit 2 that says
+# cannot_judge <lock-to-restore> <why> [gate-stderr]: an exit 2 that says
 # why - a bare "exit code 2" in CI reads like a broken input, not an outage.
 cannot_judge() {
   local lock="$1" why="$2" err="${3:-}" down=""
@@ -160,7 +158,7 @@ cannot_judge() {
     [ -n "$why" ] || why="$(sed -nE 's/^\?\? (plan-gate: )?//p' "$err" | head -1)"
     down="$(sed -nE 's/^ +DOWN +//p' "$err" | paste -sd ',' - | sed 's/,/, /g')"
   fi
-  why="${why:-plan-gate could not judge}${down:+ (down: $down)}"
+  why="${why:-the gate could not judge}${down:+ (down: $down)}"
   echo "?? flake-update: cannot judge - $why. No input was blamed or committed; re-run once it recovers." >&2
   if [ "$MODE" = "ci" ]; then
     echo "::error title=flake-update cannot judge::$why. No input was blamed or committed; re-run once it recovers."
@@ -174,81 +172,19 @@ cannot_judge() {
         tail -n 40 "$err"
         echo '```'
       fi
-      shadow_summary
     } >"${RUNNER_TEMP:-$workdir}/flake-update-summary.md"
   fi
   exit 2
 }
 
-# shadow_compare <label> <bash_rc> <bash_out> <bash_err>: exit code, summary
-# line, sorted VIOLATION lines (bash order is nondeterministic) and the
-# eval-failure block, without which an eval failure agrees vacuously.
-# Report-only: it must never alter rc, outputs, the commit message or a hold
-# reason.
-shadow_compare() {
-  local label="$1" bash_rc="$2" bash_out="$3" bash_err="$4"
-  [ -n "$FLAKE_GATE_SHADOW_BIN" ] || return 0
-  local go_out="$workdir/shadow-$label.out" go_err="$workdir/shadow-$label.err" go_rc=0
-  "$FLAKE_GATE_SHADOW_BIN" gate --repo "$REPO_ROOT" >"$go_out" 2>"$go_err" || go_rc=$?
-  local bash_summary go_summary bash_viol go_viol bash_eval go_eval
-  bash_summary="$(grep '^>> plan-gate: ' "$bash_out" 2>/dev/null | head -1 || true)"
-  go_summary="$(grep '^>> plan-gate: ' "$go_out" 2>/dev/null | head -1 || true)"
-  bash_viol="$(grep '^!! VIOLATION: ' "$bash_err" 2>/dev/null | sort || true)"
-  go_viol="$(grep '^!! VIOLATION: ' "$go_err" 2>/dev/null | sort || true)"
-  bash_eval="$(sed -n '/^!! plan-gate: evaluation failed/,$p' "$bash_err" 2>/dev/null || true)"
-  go_eval="$(sed -n '/^!! plan-gate: evaluation failed/,$p' "$go_err" 2>/dev/null || true)"
-  if [ "$bash_rc" = "$go_rc" ] && [ "$bash_summary" = "$go_summary" ] && [ "$bash_viol" = "$go_viol" ] \
-    && [ "$bash_eval" = "$go_eval" ]; then
-    SHADOW_AGREED=$((SHADOW_AGREED + 1))
-    echo ">> flake-gate shadow: agrees [$label]"
-    return 0
-  fi
-  SHADOW_DISAGREED=$((SHADOW_DISAGREED + 1))
-  echo "?? flake-gate shadow: disagrees [$label]: bash exit $bash_rc vs go exit $go_rc" >&2
-  if [ "$bash_summary" != "$go_summary" ]; then
-    echo "   bash: $bash_summary" >&2
-    echo "   go:   $go_summary" >&2
-  fi
-  if [ "$bash_viol" != "$go_viol" ]; then
-    echo "   violation sets differ:" >&2
-    diff <(echo "$bash_viol") <(echo "$go_viol") 2>/dev/null | sed 's/^/   /' >&2 || true
-  fi
-  if [ "$bash_eval" != "$go_eval" ]; then
-    echo "   eval-failure blocks differ:" >&2
-    diff <(echo "$bash_eval") <(echo "$go_eval") 2>/dev/null | sed 's/^/   /' >&2 || true
-  fi
-  if [ "$MODE" = "ci" ]; then
-    echo "::warning::flake-gate shadow disagrees [$label] (bash exit $bash_rc vs go exit $go_rc)"
-    {
-      printf -- '- **[%s]** disagrees: bash exit %s, go exit %s\n' "$label" "$bash_rc" "$go_rc"
-      [ "$bash_summary" = "$go_summary" ] || printf '  - summary: bash `%s` vs go `%s`\n' "$bash_summary" "$go_summary"
-      [ "$bash_viol" = "$go_viol" ] || echo "  - violation sets differ (see run log)"
-      [ "$bash_eval" = "$go_eval" ] || echo "  - eval-failure blocks differ (see run log)"
-    } >>"$workdir/shadow-summary.md"
-  fi
-  return 0
-}
-
-# shadow_summary: the job-summary section, so a quiet trial still shows it ran.
-shadow_summary() {
-  [ $((SHADOW_AGREED + SHADOW_DISAGREED)) -gt 0 ] || return 0
-  printf '\n### flake-gate shadow\n\nagreed %s, disagreed %s\n' "$SHADOW_AGREED" "$SHADOW_DISAGREED"
-  if [ -s "$workdir/shadow-summary.md" ]; then
-    echo
-    cat "$workdir/shadow-summary.md"
-  fi
-  return 0
-}
-
 gate() { # gate <label>; uses the CURRENT worktree lock
   local label="$1" rc=0
-  echo ">> gate [$label]: plan-gate"
-  # Both streams ride through files (shadow_compare reads both; a hold gets a
-  # classified reason, not "see log above", in a commit body) and are replayed.
-  "$SCRIPT_DIR/plan-gate.sh" >"$workdir/gate.out" 2>"$workdir/gate.err" || rc=$?
+  echo ">> gate [$label]: flake-gate"
+  # Both streams ride through files (a hold gets a classified reason, not "see
+  # log above", in a commit body) and are replayed.
+  "$GATE_BIN" gate --repo "$REPO_ROOT" >"$workdir/gate.out" 2>"$workdir/gate.err" || rc=$?
   cat "$workdir/gate.out"
   cat "$workdir/gate.err" >&2
-  shadow_compare "$label" "$rc" "$workdir/gate.out" "$workdir/gate.err" || true
   if [ "$rc" -ne 0 ]; then
     gate_reason "$workdir/gate.err" >"$workdir/gate-reason"
     return "$rc"
@@ -361,7 +297,7 @@ fi
 if grep -q '^kept' "$summary"; then
   echo
   echo ">> gated: everything non-trivial in the new lock is substitutable."
-  echo ">> NOT built locally - tolerated derivations (see plan-gate output) compile at switch time."
+  echo ">> NOT built locally - tolerated derivations (see gate output) compile at switch time."
 fi
 
 if [ "$DO_BUILD" -eq 1 ] && [ "$changed" = true ]; then
@@ -383,7 +319,6 @@ if [ "$MODE" = "ci" ]; then
       "$SCRIPT_DIR/lock-diff.sh" "$snapshot" flake.lock || true
       echo '```'
     fi
-    shadow_summary
   } >"${RUNNER_TEMP:-$workdir}/flake-update-summary.md"
   {
     echo "chore(lock): scheduled input update"

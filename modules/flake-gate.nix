@@ -1,6 +1,5 @@
-# flake-gate: Go port of scripts/plan-gate.sh, shadowing it in flake-update.sh
-# until verdicts agree. Repo rules live here; the engine (tools/flake-gate)
-# only reads the rendered policy JSON.
+# flake-gate: the lock gate run by the justfile and flake-update.sh. Repo rules
+# live here; the engine (tools/flake-gate) only reads the rendered policy JSON.
 { config, ... }:
 {
   perSystem =

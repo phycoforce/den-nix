@@ -6,7 +6,7 @@ import (
 )
 
 // EvalCause is nix's root evaluation error, classified so a hold names its
-// cause and whether it self-heals (plan-gate.sh eval_cause).
+// cause and whether it self-heals.
 type EvalCause struct {
 	Class  string // unfree | non-source | insecure | unsupported-platform | broken | refused | other
 	Detail string
@@ -127,7 +127,7 @@ func ClassifyEvalFailure(planText string) EvalCause {
 	return c
 }
 
-// Lines renders plan-gate.sh's eval-cause block (printed after the
+// Lines renders the eval-cause block (printed after the
 // "evaluation failed" line).
 func (c EvalCause) Lines() []string {
 	out := []string{"   eval: " + c.Class + " - " + c.Detail}

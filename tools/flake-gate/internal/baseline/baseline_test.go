@@ -42,7 +42,7 @@ func TestMerge_UnionIsSortedAndDeduped(t *testing.T) {
 }
 
 func TestMerge_BlockRuleAddedLaterPrunesAnOldEntry(t *testing.T) {
-	// plan-gate.sh's skip filter runs on the UNION (old+new): a BLOCK rule
+	// The skip filter runs on the UNION (old+new): a BLOCK rule
 	// added after the fact silently prunes a pname already in the file.
 	isBlocked := func(p string) bool { return p == "now-blocked" }
 	kept, added := Merge("now-blocked\nkept-fine\n", nil, isBlocked)
@@ -85,7 +85,7 @@ func TestMerge_AddedIsRelativeToOldRawFile(t *testing.T) {
 func TestHeader_ExactText(t *testing.T) {
 	h := Header("2026-10-03", "abc123def456")
 	if len(h) != 11 {
-		t.Fatalf("got %d header lines, want 11 (plan-gate.sh's exact comment block)", len(h))
+		t.Fatalf("got %d header lines, want 11 (the baseline file's exact comment block)", len(h))
 	}
 	if h[0] != "# Measured expected-local set: pnames no PUBLIC substituter serves at a" {
 		t.Fatalf("h[0] = %q", h[0])

@@ -1,5 +1,5 @@
-// Package probe replaces plan-gate.sh's xargs -P8 + curl narinfo probing
-// with a bounded goroutine pool over net/http.
+// Package probe does substituter health checks and narinfo probing with a
+// bounded goroutine pool over net/http.
 package probe
 
 import (
@@ -33,8 +33,7 @@ type Result struct {
 type Health struct {
 	Sub string
 	Up  bool
-	// Code is "HTTP <status>" or "no response" - curl's "000" convention
-	// from plan-gate.sh:250.
+	// Code is "HTTP <status>" or "no response".
 	Code string
 }
 
@@ -42,9 +41,9 @@ type Health struct {
 // servers; the zero value uses production defaults.
 type Client struct {
 	HTTP          *http.Client
-	HealthTimeout time.Duration // mirrors curl -m 5
-	ProbeTimeout  time.Duration // mirrors curl -m 8
-	Concurrency   int           // mirrors xargs -P8
+	HealthTimeout time.Duration // default 5s
+	ProbeTimeout  time.Duration // default 8s
+	Concurrency   int           // default 8
 }
 
 func (c *Client) client() *http.Client {
@@ -147,7 +146,7 @@ func (c *Client) probeOne(ctx context.Context, cand Candidate, subs []string) Re
 	return Result{Drv: cand.Drv, Served: false, Out: cand.Out, System: cand.System}
 }
 
-// hashOf mirrors `basename "$out"; hash="${hash%%-*}"`.
+// hashOf returns the store hash of an output path.
 func hashOf(out string) string {
 	base := path.Base(out)
 	if idx := strings.Index(base, "-"); idx >= 0 {

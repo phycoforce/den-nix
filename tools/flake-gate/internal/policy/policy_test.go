@@ -7,9 +7,9 @@ import (
 	"testing"
 )
 
-// realConfigArtifactRegex and realKmodClosureRegex are plan-gate.sh's exact
-// CONFIG_ARTIFACT_RE / KMOD_CLOSURE_RE, transcribed for tests that need a
-// realistic Compiled policy.
+// realConfigArtifactRegex and realKmodClosureRegex are the repo policy's
+// exact configArtifactRegex / kmodClosureRegex (modules/flake-gate.nix),
+// transcribed for tests that need a realistic Compiled policy.
 const (
 	realConfigArtifactRegex = `^(unit-.+[.](service|timer|socket|target|mount|automount|slice|path|scope)|initrd-|system-path$|home-manager-path$|home-manager-files$|home-manager-generation$|nixos-system-|etc$|etc-|graphics-drivers$|system-generators$|user-generators$|X-Restart-Triggers|options[.]json$|home-configuration-reference-manpage$|.+[.]conf$|sddm-wrapped$|security-wrapper($|-)|pam[.]d$|hm-modules-messages$|jack-libs$)`
 	realKmodClosureRegex    = `^linux-.+-modules(-shrunk)?$`

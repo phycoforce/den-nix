@@ -1,6 +1,6 @@
 // Package hydra looks up a Hydra build matching a violation's EXACT output
 // hash, to explain WHY an unserved row is unserved (never to change the
-// verdict) - porting plan-gate.sh's hydra_verdict() (lines 150-203).
+// verdict).
 package hydra
 
 import (
@@ -62,7 +62,7 @@ func (b apiBuild) statusStr() string {
 	return strconv.Itoa(*b.BuildStatus)
 }
 
-// statusName mirrors hydra_status_name().
+// statusName names a Hydra buildstatus code.
 func statusName(s string) string {
 	switch s {
 	case "0":
@@ -93,8 +93,8 @@ func statusName(s string) string {
 }
 
 // Verdict looks up the Hydra build of pname/system matching out's exact
-// store-path hash. Globals in bash (hv_class/hv_detail survive the
-// lookup-budget check across calls); here that state is the Client itself.
+// store-path hash. The lookup budget must survive across calls, so that
+// state lives on the Client.
 func (c *Client) Verdict(ctx context.Context, pname, out, system string) Verdict {
 	if system == "" {
 		system = "x86_64-linux"
@@ -198,7 +198,7 @@ func (c *Client) getJSON(ctx context.Context, url string, v interface{}) error {
 	return json.Unmarshal(body, v)
 }
 
-// splitJobset mirrors `${JOBSET%%/*}` / `${JOBSET#*/}`.
+// splitJobset splits "project/jobset" at the first slash.
 func splitJobset(jobset string) (project, name string) {
 	if idx := strings.Index(jobset, "/"); idx >= 0 {
 		return jobset[:idx], jobset[idx+1:]
@@ -206,7 +206,7 @@ func splitJobset(jobset string) (project, name string) {
 	return jobset, ""
 }
 
-// containsHash mirrors `grep -q "/$hash-" <<<"$outs"`.
+// containsHash reports whether any output path carries "/<hash>-".
 func containsHash(outs []string, hash string) bool {
 	needle := "/" + hash + "-"
 	for _, o := range outs {

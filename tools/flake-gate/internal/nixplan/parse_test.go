@@ -75,8 +75,8 @@ func TestParse_UnknownSection(t *testing.T) {
 }
 
 func TestParse_UnknownApostropheVariant(t *testing.T) {
-	// bash's awk pattern uses "don.t" (a wildcard, not a literal
-	// apostrophe) so either glyph matches - mirrored on purpose.
+	// The header pattern uses "don.t" (a wildcard, not a literal
+	// apostrophe) so either glyph matches.
 	text := "don’t know how to build these paths:\n" +
 		"  /nix/store/abcdefghijklmnopqrstuvwxyz012345-a\n"
 	if p := Parse(text); p.UnknownCount != 1 {
