@@ -6,10 +6,11 @@ installed_flake := "/etc/nixos/den-desktop#temperantia"
 toplevel := ".#nixosConfigurations." + host + ".config.system.build.toplevel"
 upstream_ref := "nixos-unstable"
 
-# The gate lives in scripts/plan-gate.sh (shared with
-# .github/workflows/flake-update.yml): it judges a lock by substituter narinfo
-# probes, never by hand-maintained package lists, and exits 2 rather than
-# blaming upstream when the network is degraded.
+# The gate is flake-gate (tools/flake-gate, rules in modules/flake-gate.nix;
+# shared with .github/workflows/flake-update.yml): it judges a lock by
+# substituter narinfo probes, never by hand-maintained package lists, and
+# exits 2 rather than blaming upstream when the network is degraded.
+gate := "nix " + nix_flags + " run .#flake-gate -- gate"
 
 default:
     @just --list
@@ -54,18 +55,18 @@ validate: fmt-check lint check-generated flake-check preflight
 
 [doc("Judge the current lock: would anything unserved compile locally?")]
 preflight:
-    ./scripts/plan-gate.sh
+    {{gate}}
     @just lock-age
 
 # The warm gate proves nothing on an up-to-date machine (empty plan); this
 # plans against a throwaway store, as a fresh CI runner would (~2.5 GiB temp).
 [doc("Judge the current lock as CI's cold store sees it")]
 preflight-cold:
-    ./scripts/plan-gate.sh --cold
+    {{gate}} --cold
 
 [doc("Judge a candidate nixpkgs rev without touching flake.lock")]
 check-tip ref=upstream_ref:
-    ./scripts/plan-gate.sh -- --override-input nixpkgs github:NixOS/nixpkgs/{{ref}}
+    {{gate}} -- --override-input nixpkgs github:NixOS/nixpkgs/{{ref}}
 
 # MERGES into scripts/plan-gate-baseline.txt (prune by hand). Cold and sans
 # the repo's own cache: a warm store hides what is already realized and the
@@ -73,11 +74,7 @@ check-tip ref=upstream_ref:
 # measurement to a misleading delta.
 [doc("Re-measure the tolerated expected-local set for the gate (cold, sans own cache)")]
 gate-baseline *args:
-    ./scripts/plan-gate.sh --write-baseline --cold "$@"
-
-[doc("Run the Go flake-gate port directly (shadow of plan-gate.sh, not yet authoritative)")]
-preflight-go *args:
-    nix {{nix_flags}} run .#flake-gate -- gate "$@"
+    {{gate}} --write-baseline --cold "$@"
 
 # ---------------------------------------------------------------------------
 # updating
@@ -223,7 +220,7 @@ ci:
     gh run list --workflow ci.yml --branch main --limit 5
 
 # Answers can be STALE for renamed/aliased attrs (a dead job keeps reporting
-# old successes); plan-gate's narinfo probes are authoritative.
+# old successes); the gate's narinfo probes are authoritative.
 [doc("What Hydra did with a package on the unstable channel")]
 hydra-check +args:
     nix {{nix_flags}} run nixpkgs#hydra-check -- {{args}} --channel unstable
