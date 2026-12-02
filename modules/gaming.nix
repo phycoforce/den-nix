@@ -1,7 +1,5 @@
-{ den, inputs, ... }:
+{ den, ... }:
 {
-  flake-file.inputs.nix-flatpak.url = "github:gmodena/nix-flatpak";
-
   den.aspects.gaming = {
     includes = [
       (den.batteries.unfree [
@@ -15,8 +13,6 @@
     provides.to-hosts.nixos =
       { pkgs, ... }:
       {
-        imports = [ inputs.nix-flatpak.nixosModules.nix-flatpak ];
-
         boot.kernel.sysctl."kernel.split_lock_mitigate" = 0;
 
         programs.steam = {
@@ -55,24 +51,6 @@
             liberation_ttf
             wqy_zenhei
           ];
-        };
-
-        services.flatpak = {
-          enable = true;
-          uninstallUnmanaged = true;
-
-          packages = [ "org.firestormviewer.FirestormViewer" ];
-
-          overrides."org.firestormviewer.FirestormViewer".Environment = {
-            __GLX_VENDOR_LIBRARY_NAME = "nvidia";
-            __NV_PRIME_RENDER_OFFLOAD = "1";
-            __VK_LAYER_NV_optimus = "NVIDIA_only";
-          };
-
-          update.auto = {
-            enable = true;
-            onCalendar = "weekly";
-          };
         };
       };
 
