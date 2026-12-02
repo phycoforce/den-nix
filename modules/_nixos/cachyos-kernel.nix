@@ -4,5 +4,5 @@
 
   # Usable only because CachyOS kernels carry sched-ext.
   services.scx-loader.enable = true;
-  services.scx-loader.config.default_sched = "scx_rustland";
+  services.scx-loader.config.default_sched = "scx_bpfland";
 }
