@@ -30,7 +30,7 @@ func TestCheckHealth_UpAndDown(t *testing.T) {
 		t.Fatalf("health[0] = %+v, want Up=true Code=200", health[0])
 	}
 	if health[1].Up || health[1].Code != "HTTP 502" {
-		t.Fatalf("health[1] = %+v, want Up=false Code=\"HTTP 502\" (plan-gate.sh's `code=\"HTTP $code\"` convention)", health[1])
+		t.Fatalf("health[1] = %+v, want Up=false Code=\"HTTP 502\"", health[1])
 	}
 }
 
@@ -56,8 +56,8 @@ func TestCheckHealth_PreservesOrder(t *testing.T) {
 
 func TestProbe_FirstInOrderWinsEvenIfSlower(t *testing.T) {
 	// sub1 answers 200 but is SLOW; sub2 answers 200 FAST. List order must
-	// still decide the winner, never a race - the determinism plan-gate.sh
-	// relies on for its BLOCK-hint probe commands.
+	// still decide the winner, never a race - the BLOCK-hint probe
+	// commands rely on that determinism.
 	slowSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		time.Sleep(50 * time.Millisecond)
 		w.WriteHeader(200)
@@ -97,8 +97,8 @@ func TestProbe_SecondSubstituterServesWhenFirstMisses(t *testing.T) {
 }
 
 func TestProbe_ReturnsExactlyOneResultPerCandidate(t *testing.T) {
-	// Mirrors plan-gate.sh's probed_count==to_probe_count reconciliation
-	// guard: a shortfall must never silently read as "everything served".
+	// Reconciliation guard (probed == to-probe): a shortfall must never
+	// silently read as "everything served".
 	srv := narinfoServer(t, 404)
 	n := 50
 	cands := make([]Candidate, n)

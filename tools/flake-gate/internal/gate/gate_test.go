@@ -17,8 +17,9 @@ import (
 	"github.com/phycoforce/den-nix/tools/flake-gate/internal/probe"
 )
 
-// realConfigArtifactRegex/realKmodClosureRegex/realBlock are plan-gate.sh's
-// exact patterns, transcribed for a realistic test policy.
+// realConfigArtifactRegex/realKmodClosureRegex/realBlock are the repo
+// policy's exact patterns (modules/flake-gate.nix), transcribed for a
+// realistic test policy.
 const (
 	realConfigArtifactRegex = `^(unit-.+[.](service|timer|socket|target|mount|automount|slice|path|scope)|initrd-|system-path$|home-manager-path$|home-manager-files$|home-manager-generation$|nixos-system-|etc$|etc-|graphics-drivers$|system-generators$|user-generators$|X-Restart-Triggers|options[.]json$|home-configuration-reference-manpage$|.+[.]conf$|sddm-wrapped$|security-wrapper($|-)|pam[.]d$|hm-modules-messages$|jack-libs$)`
 	realKmodClosureRegex    = `^linux-.+-modules(-shrunk)?$`
@@ -212,9 +213,9 @@ func TestRun_GenericEvalFailureIsViolation(t *testing.T) {
 }
 
 func TestRun_EvalFailureStderrHasNoSpuriousBlankLine(t *testing.T) {
-	// bash's `cat "$plan"` dumps the plan verbatim, no extra blank line
-	// before the next echo'd line - a naive Fprintln on the whole
-	// (newline-terminated) blob as one element would add one.
+	// The plan is dumped verbatim, no extra blank line before the next
+	// line - a naive Fprintln on the whole (newline-terminated) blob as
+	// one element would add one.
 	plan := "error: foo\nerror: bar\n"
 	res := Run(context.Background(), noopProbeClient(), stubHydraClient(), Input{PlanText: plan, NixRC: 1, Policy: testPolicy(t, nil, 2000, 25)})
 	want := []string{
@@ -569,9 +570,8 @@ func TestRun_UnreachableSubstituterWithViolationIsCannotJudge(t *testing.T) {
 	if res.Verdict != CannotJudge {
 		t.Fatalf("Verdict = %d, want CannotJudge (a violation when a substituter was down must be treated as a possible phantom): stderr=%v", res.Verdict, res.Stderr)
 	}
-	// plan-gate.sh prints the summary line UNCONDITIONALLY before this
-	// check (lines 580-603) - stdout must still carry the counts even
-	// though the run exits 2.
+	// The summary line prints UNCONDITIONALLY before this check - stdout
+	// must still carry the counts even though the run exits 2.
 	if !strings.Contains(res.Summary, "1 violations") {
 		t.Fatalf("Summary = %q, want the normal counts line even on this cannot-judge exit", res.Summary)
 	}
@@ -653,10 +653,9 @@ func hydraSequenceServer(t *testing.T) (*httptest.Server, func() []string) {
 
 func TestRun_ViolationsAndHydraBudgetAreInDeterministicPnameOrder(t *testing.T) {
 	// Three BLOCK/NEW-worthy pnames, deliberately built in reverse-sorted
-	// plan order, with a Hydra budget of 2: bash's own xargs -P8 probe
-	// order is nondeterministic, so the Go port's one deliberate
-	// divergence is a SORTED (pname, drv) order - and that sort also
-	// decides which rows spend the lookup budget.
+	// plan order, with a Hydra budget of 2: output follows a SORTED
+	// (pname, drv) order, and that sort also decides which rows spend the
+	// lookup budget.
 	names := []string{"zzz-pkg-1.0", "mesa-1.0", "aaa-pkg-1.0"} // mesa hits BLOCK
 	plan := buildPlan(names...)
 	var rows []string
@@ -751,7 +750,7 @@ func TestRun_RealCapturedPlanMatchesBashVerdict(t *testing.T) {
 	// captured from `nix build --dry-run` against a home-manager bump,
 	// with substituters faked to reproduce the observed real-world
 	// outcome (both check-classified rows were genuinely unserved).
-	// plan-gate.sh's own verdict on this exact plan+lock:
+	// The observed verdict on this exact plan+lock:
 	//   >> plan-gate: 0 fetched | 10 to build: 8 local-by-policy,
 	//   0 source-fetches, 0 cache-served, 2 config-artifacts,
 	//   0 trivial-builders, 0 i686-tolerated, 0 tolerated, 0 violations.

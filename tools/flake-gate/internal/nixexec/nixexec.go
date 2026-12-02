@@ -9,7 +9,7 @@ import (
 	"os/exec"
 )
 
-// DryRunOptions mirrors the exact argv shape plan-gate.sh builds:
+// DryRunOptions builds this exact argv shape:
 // <toplevel> --dry-run --accept-flake-config --log-format raw
 // --no-write-lock-file [--store X] [--option accept-flake-config false
 // --option substituters "<space-joined>"] [extra args], stdin=/dev/null.

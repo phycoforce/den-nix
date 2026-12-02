@@ -1,4 +1,5 @@
-// Command flake-gate is the shadow Go port of scripts/plan-gate.sh.
+// Command flake-gate is the repo's lock gate: would anything unserved
+// compile locally?
 // Subcommand style: "flake-gate gate ...".
 package main
 
@@ -85,7 +86,7 @@ func runGate(args []string) int {
 	}
 
 	// No whole-run deadline: an expired one would mark every unprobed candidate
-	// unserved. Every HTTP call carries its own timeout, as in plan-gate.sh.
+	// unserved. Every HTTP call carries its own timeout.
 	code, result := executeGate(context.Background(), executeOptions{
 		Repo: a.Repo, Cold: a.Cold, WriteBaseline: a.WriteBaseline, Policy: pol, ExtraArgs: a.Extra,
 	})
@@ -118,14 +119,14 @@ type executeOptions struct {
 	ExtraArgs     []string
 }
 
-// executeGate wires nix/HTTP I/O around gate.Run and prints plan-gate.sh's
-// stdout/stderr shape. It always returns a Result (even a synthesized
+// executeGate wires nix/HTTP I/O around gate.Run and prints the gate's
+// stdout/stderr contract. It always returns a Result (even a synthesized
 // cannot-judge one for an infrastructure failure), since --json is written
 // from whatever this returns.
 func executeGate(ctx context.Context, opts executeOptions) (int, gate.Result) {
 	// --cold: a throwaway, read-only-after-build store under a temp
-	// workdir. Cleanup must never change the exit code (plan-gate.sh's
-	// EXIT-trap lesson: a failing trap replaces the real exit status) - so
+	// workdir. Cleanup must never change the exit code (a failing cleanup
+	// would replace the real exit status) - so
 	// it runs in a defer, after the return value below is already fixed,
 	// and never panics past this function.
 	store := os.Getenv("PLAN_GATE_STORE")
@@ -202,7 +203,7 @@ func executeGate(ctx context.Context, opts executeOptions) (int, gate.Result) {
 	// normal summary - Result.Summary is only set once gate.Run reaches
 	// that final point (never on an early cannot-judge/violation return),
 	// so that's exactly the signal for "there is something to write".
-	// An empty plan measured nothing; plan-gate.sh exits before its writer.
+	// An empty plan measured nothing, so nothing is written.
 	if opts.WriteBaseline && result.Summary != "" && plan.HeaderCount > 0 {
 		rev, _ := lockfile.RootNixpkgsRev12(lockPath)
 		if err := writeBaselineFile(baselinePath, baselineText, result.MeasuredUnserved, opts.Policy.Block, rev); err != nil {
@@ -215,8 +216,8 @@ func executeGate(ctx context.Context, opts executeOptions) (int, gate.Result) {
 	return int(result.Verdict), result
 }
 
-// cleanupCold mirrors plan-gate.sh's EXIT trap: chmod -R u+w (a --cold
-// store is read-only after use) then remove the workdir, swallowing every
+// cleanupCold restores u+w (a --cold store is read-only after use) then
+// removes the workdir, swallowing every
 // error - it must never panic or otherwise affect the exit code already
 // returned by executeGate.
 func cleanupCold(workdir string) {
@@ -235,8 +236,7 @@ func cleanupCold(workdir string) {
 }
 
 // writeBaselineFile merges and writes the baseline file, then prints the
-// "written"/"newly tolerated" lines (plain stdout, not stderr, mirroring
-// plan-gate.sh's `echo`).
+// "written"/"newly tolerated" lines (plain stdout, not stderr).
 func writeBaselineFile(path, existingText string, measured []string, block []policy.BlockEntry, rev string) error {
 	isBlocked := func(p string) bool { return policy.MatchBlock(block, p) != "" }
 	kept, added := baseline.Merge(existingText, measured, isBlocked)

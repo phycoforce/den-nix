@@ -1,5 +1,5 @@
-// Package policy holds the repo-specific rules plan-gate.sh hardcoded
-// (BLOCK list, config-artifact/kmod carve-outs, caps) as data loaded from a
+// Package policy holds the repo-specific rules (BLOCK list,
+// config-artifact/kmod carve-outs, caps) as data loaded from a
 // JSON file the Nix side renders - this package never hardcodes a repo
 // fact itself.
 package policy
@@ -49,8 +49,7 @@ type Compiled struct {
 	KmodClosureRE    *regexp.Regexp
 }
 
-// Defaults mirror plan-gate.sh's `${VAR:-default}` fallbacks, applied to
-// any field the JSON left at its zero value.
+// Defaults apply to any field the JSON left at its zero value.
 func (p Policy) defaulted() Policy {
 	if p.MaxBuilds == 0 {
 		p.MaxBuilds = 2000
@@ -129,7 +128,7 @@ func (p Policy) Compile() (Compiled, error) {
 	return Compiled{Policy: p, ConfigArtifactRE: car, KmodClosureRE: kmod}, nil
 }
 
-// EnvOverrides is every env knob plan-gate.sh read, mapped to the Policy
+// EnvOverrides is every env knob the gate reads, mapped to the Policy
 // field it overrides - kept as names (not consulted here) so main can list
 // exactly which vars it read.
 var EnvOverrideNames = []string{
@@ -137,9 +136,9 @@ var EnvOverrideNames = []string{
 	"PLAN_GATE_HYDRA", "PLAN_GATE_HYDRA_JOBSET", "PLAN_GATE_MAX_HYDRA_LOOKUPS",
 }
 
-// ApplyEnv overrides policy values from env, keeping plan-gate.sh's var
-// names. A present-but-unparsable integer var is a hard error (exit 1 via
-// the caller), never a silently ignored override.
+// ApplyEnv overrides policy values from env (the PLAN_GATE_* names). A
+// present-but-unparsable integer var is a hard error (exit 1 via the
+// caller), never a silently ignored override.
 func ApplyEnv(c Compiled, getenv func(string) string) (Compiled, error) {
 	if v := getenv("TOPLEVEL"); v != "" {
 		c.Toplevel = v
@@ -181,7 +180,7 @@ var pnameVersionStrip = regexp.MustCompile(`-[0-9].*$`)
 
 // PnameOf infers package identity by stripping a trailing version off a
 // derivation's store name: basename, drop the leading hash, drop
-// "-<digit>...$" - exactly plan-gate.sh's pname_of(). The caller must run
+// "-<digit>...$". The caller must run
 // KmodClosureRE against the FULL name first (see gate.Run): the version
 // strip alone collapses a kmod closure onto the kernel's own pname.
 func PnameOf(drvBasenameNoExt string) string {
@@ -203,8 +202,7 @@ func MatchBlock(block []BlockEntry, pname string) string {
 	return ""
 }
 
-// SortedPnames dedupes and sorts, matching bash's trailing `sort -u` on
-// every printed pname list.
+// SortedPnames dedupes and byte-order sorts every printed pname list.
 func SortedPnames(names []string) []string {
 	set := map[string]struct{}{}
 	for _, n := range names {

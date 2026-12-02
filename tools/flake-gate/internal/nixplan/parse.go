@@ -29,8 +29,8 @@ type Record struct {
 }
 
 var (
-	// Singular/plural header variants, nix 2.34.8 wording. "don.t" mirrors
-	// the bash awk pattern's wildcard so either apostrophe glyph matches.
+	// Singular/plural header variants, nix 2.34.8 wording. "don.t" is a
+	// wildcard so either apostrophe glyph matches.
 	reBuildHdr   = regexp.MustCompile(`^(these [0-9]+ derivations|this derivation) will be built:$`)
 	reFetchHdr   = regexp.MustCompile(`^(these [0-9]+ paths|this path) will be fetched \(`)
 	reCopyHdr    = regexp.MustCompile(`^(these [0-9]+ paths|this path) will be copied \(`)
@@ -38,7 +38,7 @@ var (
 	reRecord     = regexp.MustCompile(`^  /nix/store/[0-9a-z]{32}-`)
 	reDownload   = regexp.MustCompile(`\([0-9.]+ [KMGT]iB download, [0-9.]+ [KMGT]iB unpacked\)`)
 
-	// NetErrorRe mirrors plan-gate.sh's NET_ERROR_RE: a transport failure,
+	// NetErrorRe matches a transport failure,
 	// not a judgment about this lock - checked only when nix exited non-zero.
 	NetErrorRe = regexp.MustCompile(`^[[:space:]]*error: unable to download '[^']+': (HTTP error (5[0-9]{2}|408|429)|[A-Z][^(]*\([0-9]+\))|API rate limit exceeded`)
 
@@ -57,7 +57,7 @@ type Plan struct {
 	Download     string
 }
 
-// Parse section-splits the plan (plan-gate.sh's awk, lines ~295-310): any
+// Parse section-splits the plan: any
 // line that is not a recognized header or record closes the current
 // section, so interleaved warnings never corrupt the split.
 func Parse(planText string) Plan {
@@ -102,8 +102,7 @@ func Parse(planText string) Plan {
 	return p
 }
 
-// BuildDrvs returns the sorted, de-duplicated BUILD-section paths, mirroring
-// `grep '^BUILD ' | cut -d' ' -f2 | sort -u`.
+// BuildDrvs returns the sorted, de-duplicated BUILD-section paths.
 func (p Plan) BuildDrvs() []string {
 	set := map[string]struct{}{}
 	for _, r := range p.Records {
@@ -119,8 +118,8 @@ func (p Plan) BuildDrvs() []string {
 	return out
 }
 
-// UnknownPaths returns UNKNOWN-section paths in plan order (bash never
-// dedupes this list - it's printed verbatim, one violation line per row).
+// UnknownPaths returns UNKNOWN-section paths in plan order (never
+// deduped - it's printed verbatim, one violation line per row).
 func (p Plan) UnknownPaths() []string {
 	var out []string
 	for _, r := range p.Records {
@@ -131,7 +130,7 @@ func (p Plan) UnknownPaths() []string {
 	return out
 }
 
-// Verdict is plan-gate.sh's 0/1/2 exit-code contract, typed so losing the
+// Verdict is the gate's 0/1/2 exit-code contract, typed so losing the
 // 3rd state is a compile error, not a dropped branch.
 type Verdict int
 
@@ -150,9 +149,9 @@ type NetworkCheckResult struct {
 	Evidence    []string
 }
 
-// CheckDegradedNetwork ports plan-gate.sh:255-286: a substituter 5xx, a
-// generic transport error, a GitHub rate-limit message, or a daemon crash
-// mid-plan are infrastructure facts, not a verdict on this lock - checked
+// CheckDegradedNetwork treats a substituter 5xx, a generic transport
+// error, a GitHub rate-limit message, or a daemon crash
+// mid-plan as infrastructure facts, not a verdict on this lock - checked
 // regardless of nix's own exit code, since an outage can make nix report a
 // bogus-but-successful plan (fetches reclassified as builds).
 func CheckDegradedNetwork(planText string, nixRC int) NetworkCheckResult {
@@ -172,8 +171,7 @@ func CheckDegradedNetwork(planText string, nixRC int) NetworkCheckResult {
 	return NetworkCheckResult{}
 }
 
-// fiveXXEvidence collapses repeated 5xx lines per host, mirroring
-// `sort | uniq -c` in plan-gate.sh:269-271.
+// fiveXXEvidence collapses repeated 5xx lines per host, with a count each.
 func fiveXXEvidence(planText string) []string {
 	counts := map[string]int{}
 	var order []string

@@ -1,4 +1,4 @@
-// Package gate orchestrates plan-gate.sh's decision: parse the dry-run
+// Package gate orchestrates the gate's decision: parse the dry-run
 // plan, classify every BUILD derivation, probe the survivors, and apply
 // policy (BLOCK / config-artifact / kmod / trivial / i686 / baseline) to
 // whatever is left unserved. Run is a pure function of already-captured
@@ -20,7 +20,7 @@ import (
 	"github.com/phycoforce/den-nix/tools/flake-gate/internal/probe"
 )
 
-// Verdict is plan-gate.sh's 0/1/2 exit-code contract.
+// Verdict is the gate's 0/1/2 exit-code contract.
 type Verdict = nixplan.Verdict
 
 const (
@@ -56,7 +56,7 @@ type Counts struct {
 	Violations      int
 }
 
-// Result is everything a caller needs to print plan-gate.sh's stdout/
+// Result is everything a caller needs to print the gate's stdout/
 // stderr, set its exit code, and fill --json.
 type Result struct {
 	Verdict     Verdict
@@ -71,13 +71,13 @@ type Result struct {
 	I686Names   []string
 	Tolerated   []string
 	// MeasuredUnserved is every non-i686, non-block, non-trivial unserved
-	// pname (plan-gate.sh's unserved_pnames) - the --write-baseline input,
+	// pname - the --write-baseline input,
 	// always populated so a caller can write a baseline regardless of mode.
 	MeasuredUnserved []string
 }
 
-// Input bundles everything bash's plan-gate.sh reads from its environment,
-// nix, and disk.
+// Input bundles everything the gate reads from its environment, nix, and
+// disk.
 type Input struct {
 	PlanText           string
 	NixRC              int
@@ -96,7 +96,7 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 	maxBuilds := in.Policy.MaxBuilds
 	maxI686 := in.Policy.MaxI686
 
-	// Probed once, before any verdict - plan-gate.sh:240-253.
+	// Probed once, before any verdict.
 	health := probeClient.CheckHealth(ctx, in.Policy.Substituters)
 	var unreachable []probe.Health
 	for _, h := range health {
@@ -126,8 +126,7 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 	plan := nixplan.Parse(in.PlanText)
 
 	if plan.HeaderCount == 0 {
-		// Both lines are plain `echo` in bash (plan-gate.sh:318-319), not
-		// >&2 - they belong on stdout (Summary), never Stderr.
+		// Both lines belong on stdout (Summary), never Stderr.
 		detail := "   (this is NOT substituter health"
 		if in.NixpkgsAgeDays != nil {
 			detail += fmt.Sprintf("; lock is %dd old - probe a candidate with: just check-tip)", *in.NixpkgsAgeDays)
@@ -168,8 +167,7 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 
 	docs := in.DerivationShowDocs
 	if in.LoadDerivations != nil {
-		// plan-gate.sh dies here with xargs' status, which blames the input; a
-		// failed show is infrastructure, so this deliberately says cannot judge.
+		// A failed show is infrastructure: cannot judge, never a blamed input.
 		loaded, err := in.LoadDerivations(buildDrvs)
 		if err != nil {
 			return cannotJudge("nix derivation show failed: "+err.Error(), nil, health)
@@ -279,10 +277,8 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 		pendingViolations = append(pendingViolations, ViolationRow{Pname: pname, Drv: u.Drv, Out: u.Out, System: u.System, Kind: "new"})
 	}
 
-	// Deterministic order (sort by pname, then drv): bash's xargs -P8 probe
-	// order is nondeterministic, so this is the one deliberate divergence
-	// from byte-for-byte parity - it also decides which 10 rows spend the
-	// Hydra lookup budget.
+	// Deterministic order (sort by pname, then drv): it also decides which
+	// rows spend the Hydra lookup budget.
 	sort.Slice(pendingViolations, func(i, j int) bool {
 		if pendingViolations[i].Pname != pendingViolations[j].Pname {
 			return pendingViolations[i].Pname < pendingViolations[j].Pname
@@ -309,8 +305,8 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 		return allViolations[i].Drv < allViolations[j].Drv
 	})
 
-	// The cap counts RAW unserved i686 rows (bash: ${#i686_tolerated[@]},
-	// appended once per row, never deduped); only the printed/JSON list is
+	// The cap counts RAW unserved i686 rows (one per row, never deduped);
+	// only the printed/JSON list is
 	// deduped+sorted. Skipped entirely in --write-baseline mode.
 	i686Unique := policy.SortedPnames(i686Names)
 	i686OverCap := !in.WriteBaseline && len(i686Names) > maxI686
@@ -336,9 +332,8 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 
 	if len(unreachable) > 0 {
 		if violations > 0 || len(i686Unique) > 0 {
-			// bash prints the summary line UNCONDITIONALLY before this
-			// check (plan-gate.sh:580-603) - it still exits 2, but stdout
-			// already has the counts by the time it does.
+			// The summary line prints UNCONDITIONALLY before this check:
+			// it still exits 2, but stdout already has the counts.
 			res := appendCannotJudge(Result{Stderr: stderrLines, Health: health}, "violations/i686-tolerated above may be phantoms of the unreachable cache", nil, health)
 			res.Summary = summary
 			return res
@@ -402,7 +397,7 @@ func appendCannotJudge(base Result, reason string, evidence []string, health []p
 	return base
 }
 
-// planExcerpt mirrors `sed -n '1,Np' "$plan"`.
+// planExcerpt returns the plan's first n lines.
 func planExcerpt(planText string, n int) []string {
 	lines := splitLines(planText)
 	if len(lines) > n {
@@ -411,7 +406,7 @@ func planExcerpt(planText string, n int) []string {
 	return lines
 }
 
-// splitLines mirrors how `cat`/`sed` print a text blob line-by-line: no
+// splitLines splits a text blob into lines: no
 // synthetic trailing blank line from the file's own final newline, and no
 // line at all for empty input.
 func splitLines(text string) []string {
@@ -429,8 +424,7 @@ func healthLine(h probe.Health) string {
 	return fmt.Sprintf("     DOWN  %s (%s)", h.Sub, h.Code)
 }
 
-// stripHashPrefix mirrors `fullname="${fullname#*-}"` on a "<hash>-<name>"
-// basename.
+// stripHashPrefix drops the leading "<hash>-" from a store basename.
 func stripHashPrefix(base string) string {
 	if idx := strings.IndexByte(base, '-'); idx >= 0 {
 		return base[idx+1:]
@@ -479,7 +473,7 @@ func nextHint(class hydra.Class, jobset string) string {
 	}
 }
 
-// Counts are RAW row counts (bash: ${#arr[@]}); only the printed lists are deduped.
+// Counts are RAW row counts; only the printed lists are deduped.
 func formatSummary(fetchCount int, download string, buildCount, localCount, fodCount, servedCount, configArtifacts int,
 	trivialNames, i686Names, toleratedNames []string, violations int) string {
 	downloadSuffix := ""
@@ -502,9 +496,8 @@ func formatSummary(fetchCount int, download string, buildCount, localCount, fodC
 	return strings.Join(lines, "\n")
 }
 
-// JoinTrailingSpace mirrors `printf '%s ' "${arr[@]}" | tr ' ' '\n' | sort -u
-// | tr '\n' ' '`: a space-joined list with a TRAILING space after the last
-// name - a deliberately preserved bash quirk, not a bug. Exported: main
+// JoinTrailingSpace space-joins names with a TRAILING space after the last
+// name - kept so the printed lines stay byte-stable, not a bug. Exported: main
 // reuses it for --write-baseline's "newly tolerated" line.
 func JoinTrailingSpace(names []string) string {
 	return strings.Join(names, " ") + " "

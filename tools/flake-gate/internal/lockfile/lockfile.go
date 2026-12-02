@@ -58,8 +58,8 @@ func rootNixpkgs(l lock) (node, error) {
 	return target, nil
 }
 
-// RootNixpkgsAgeDays is best-effort only (plan-gate.sh's empty-plan age
-// clause, lines 315-317): a missing/unexpected flake.lock just omits the
+// RootNixpkgsAgeDays is best-effort only (the empty-plan age clause): a
+// missing/unexpected flake.lock just omits the
 // message, it never fails the gate.
 func RootNixpkgsAgeDays(lockPath string) (int, bool) {
 	l, err := load(lockPath)

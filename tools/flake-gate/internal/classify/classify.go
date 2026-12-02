@@ -1,6 +1,6 @@
 // Package classify decodes `nix derivation show` schema v4 and sorts every
 // BUILD-section derivation into fod / local-by-policy / check, plus a
-// trivial-builder flag, porting plan-gate.sh's jq pipeline (lines ~355-390).
+// trivial-builder flag.
 package classify
 
 import (
@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// Kind mirrors the 3rd column plan-gate.sh's jq emits.
+// Kind is a BUILD derivation's classification.
 type Kind string
 
 const (
@@ -29,7 +29,7 @@ type Row struct {
 	Trivial bool
 }
 
-// Derivation mirrors enough of schema v4 to replicate the jq classifier.
+// Derivation decodes enough of schema v4 for the classifier.
 // Env values are plain strings in v4; structuredAttrs carries real JSON
 // types, decoded loosely via interface{}.
 type Derivation struct {
@@ -49,7 +49,7 @@ type showDoc struct {
 	Derivations map[string]Derivation `json:"derivations"`
 }
 
-// stdenvNoCC matches plan-gate.sh's trivial-builder stdenv test: a store
+// stdenvNoCC is the trivial-builder stdenv test: a store
 // path ending "-stdenv-<word>-no-cc".
 var stdenvNoCC = regexp.MustCompile(`^/nix/store/[0-9a-z]{32}-stdenv-[a-z0-9]+-no-cc$`)
 
@@ -90,7 +90,7 @@ func classifyOne(drv string, d Derivation) Row {
 	switch {
 	case fod:
 		row.Kind = FOD
-		row.Out = "" // plan-gate.sh:338-340 - a FOD row must never reach the probe
+		row.Out = "" // a FOD row must never reach the probe
 	case isLocalPolicy(d):
 		row.Kind = Local
 	default:
@@ -100,11 +100,8 @@ func classifyOne(drv string, d Derivation) Row {
 	return row
 }
 
-// resolveOutput mirrors:
-//
-//	(.outputs.out.path // (.outputs | to_entries[0].value.path)) // ""
-//
-// fod is true when any output carries a "hash" key (v4's FOD shape has
+// resolveOutput picks outputs.out.path, else the first output's path, else
+// "". fod is true when any output carries a "hash" key (v4's FOD shape has
 // {hash,method} and no path).
 func resolveOutput(outputs map[string]Output) (path string, fod bool) {
 	for _, o := range outputs {
@@ -115,8 +112,7 @@ func resolveOutput(outputs map[string]Output) (path string, fod bool) {
 	if o, ok := outputs["out"]; ok && o.Path != "" {
 		return o.Path, fod
 	}
-	// jq's to_entries[0] has no stable order either; take the lowest key
-	// deterministically.
+	// Map order is unstable; take the lowest key deterministically.
 	keys := make([]string, 0, len(outputs))
 	for k := range outputs {
 		keys = append(keys, k)
@@ -130,8 +126,8 @@ func resolveOutput(outputs map[string]Output) (path string, fod bool) {
 	return "", fod
 }
 
-// isLocalPolicy mirrors the jq $e/$s preferLocalBuild/allowSubstitutes
-// disjunction, including the legacy env.__json fallback for pre-v4 nix.
+// isLocalPolicy checks preferLocalBuild/allowSubstitutes in env OR
+// structuredAttrs, including the legacy env.__json fallback for pre-v4 nix.
 func isLocalPolicy(d Derivation) bool {
 	e, s := d.Env, d.StructuredAttrs
 	if e["preferLocalBuild"] == "1" {
@@ -163,7 +159,7 @@ func isLocalPolicy(d Derivation) bool {
 	return false
 }
 
-// isTrivial mirrors the two cheap-by-construction shapes: an inline
+// isTrivial matches the two cheap-by-construction shapes: an inline
 // buildCommand with no source under a compiler-less stdenv, or a fetchNupkg
 // repack (src ends in ".nupkg", no buildCommand - phases are used instead).
 // BLOCK is checked BEFORE this in the policy stage, deliberately.
@@ -183,7 +179,7 @@ func isTrivial(d Derivation) bool {
 	return (eHasBuildCmd || sHasBuildCmd) && src == "" && srcs == "" && len(d.Outputs) == 1
 }
 
-// firstString mirrors jq's `$e.x // $s.x // ""` fallback order.
+// firstString returns a, else b (env before structuredAttrs).
 func firstString(a, b string) string {
 	if a != "" {
 		return a

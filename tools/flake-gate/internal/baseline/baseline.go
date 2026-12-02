@@ -1,5 +1,5 @@
 // Package baseline loads, tolerates, and (--write-baseline) re-measures
-// plan-gate's expected-local pname set: packages no public substituter
+// the gate's expected-local pname set: packages no public substituter
 // serves at a healthy lock, which the gate tolerates rather than holds.
 package baseline
 
@@ -32,7 +32,7 @@ func (b Baseline) Tolerates(pname string) bool {
 	return ok
 }
 
-// Header is plan-gate.sh's exact baseline-file comment block.
+// Header is the baseline file's exact comment block.
 func Header(measuredDate, rev string) []string {
 	return []string{
 		"# Measured expected-local set: pnames no PUBLIC substituter serves at a",
@@ -52,8 +52,7 @@ func Header(measuredDate, rev string) []string {
 // Merge unions the existing baseline with newly measured pnames, drops any
 // pname matching isBlocked (applied to the union, so a BLOCK rule added
 // after the fact prunes an old entry too), and returns the new sorted pname
-// list plus the ones added relative to the existing file - plan-gate.sh's
-// `sort -u` merge and `comm -13` added-set (lines 546-578).
+// list plus the ones added relative to the existing file.
 func Merge(existingText string, measured []string, isBlocked func(string) bool) (kept, added []string) {
 	old := Load(existingText)
 	union := map[string]struct{}{}
