@@ -14,6 +14,7 @@
     obs-studio
     p7zip
     pavucontrol
+    remmina
     usbutils
     wl-clipboard
     xdg-utils
