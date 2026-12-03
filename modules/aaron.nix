@@ -49,9 +49,25 @@
       "video"
     ];
 
-    homeManager = {
-      imports = [ ./_home/packages.nix ];
-    };
+    homeManager =
+      { pkgs, ... }:
+      {
+        imports = [ ./_home/packages.nix ];
+
+        # Its SSH agent socket only exists while the app runs; otherwise only Firefox launches it.
+        xdg.autostart = {
+          enable = true;
+          entries = [
+            "${
+              pkgs.makeDesktopItem {
+                name = "1password";
+                desktopName = "1Password";
+                exec = "1password --silent";
+              }
+            }/share/applications/1password.desktop"
+          ];
+        };
+      };
 
     provides.to-hosts.nixos = {
       programs = {
