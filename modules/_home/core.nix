@@ -128,10 +128,17 @@ in
       ControlPersist = "no";
     };
     # Private key lives only in 1Password; the hand-placed .pub selects it from the agent.
-    settings."aionios.internal unifi.internal 192.168.0.241" = {
+    settings."aionios.internal unifi.internal 10.0.50.241" = {
       IdentitiesOnly = true;
       IdentityAgent = "~/.1password/agent.sock";
       IdentityFile = "~/.ssh/id_homelab.pub";
+    };
+    # U7 Pro: password-only Device Authentication, reachable only via the VM (no TRUSTED→AP rule by design).
+    settings."u7pro" = {
+      HostName = "10.0.50.13";
+      User = "Phycoforce";
+      ProxyJump = "unifi.internal";
+      PubkeyAuthentication = false;
     };
   };
 
