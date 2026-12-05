@@ -5,6 +5,17 @@
   ...
 }:
 let
+  # Private key lives only in 1Password; the hand-placed .pub selects it from the agent.
+  onePasswordSshKey = {
+    IdentitiesOnly = true;
+    IdentityAgent = "~/.1password/agent.sock";
+    IdentityFile = "~/.ssh/id_homelab.pub";
+  };
+  # One HostKeyAlias so every path to the VPS shares a single known_hosts entry.
+  vpsSsh = onePasswordSshKey // {
+    HostKeyAlias = "german-vps";
+    User = "aaron";
+  };
   starshipConfigPath = import ./starship-config-path.nix config;
   starshipSettings = {
     add_newline = true;
@@ -127,11 +138,11 @@ in
       ControlPath = "~/.ssh/master-%r@%n:%p";
       ControlPersist = "no";
     };
-    # Private key lives only in 1Password; the hand-placed .pub selects it from the agent.
-    settings."aionios.internal unifi.internal 10.0.50.241" = {
-      IdentitiesOnly = true;
-      IdentityAgent = "~/.1password/agent.sock";
-      IdentityFile = "~/.ssh/id_homelab.pub";
+    settings."aionios.internal unifi.internal 10.0.50.241" = onePasswordSshKey;
+    # Hetzner VPS: WireGuard tunnel from home (TRUSTED only), tailnet from anywhere.
+    settings."vps.internal 10.255.0.2" = vpsSsh;
+    settings."german-vps german-vps.tailba8af.ts.net 100.120.185.89" = vpsSsh // {
+      HostName = "100.120.185.89";
     };
     # U7 Pro: password-only Device Authentication, reachable only via the VM (no TRUSTED→AP rule by design).
     settings."u7pro" = {
