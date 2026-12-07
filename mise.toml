@@ -225,13 +225,13 @@ tok="absent"; command -v gh >/dev/null 2>&1 && gh auth token >/dev/null 2>&1 && 
 echo "   github api: $rl remaining, gh token: $tok (absent token = 60/hr cap; updates may silently no-op)"
 echo "== ci =="
 if command -v gh >/dev/null 2>&1; then
-  up="$(gh run list --workflow flake-update.yml --limit 1 --json conclusion,createdAt --jq '.[0] | "\(.conclusion // "running") \(.createdAt)"' 2>/dev/null || echo unknown)"
+  up="$(gh run list --workflow flake-update.yml --limit 1 --json conclusion,createdAt --jq '.[0] | "\(.conclusion | select(. != "") // "running") \(.createdAt)"' 2>/dev/null || echo unknown)"
   echo "   flake-update.yml: $up"
   case "$up" in
     *T*) d="$(( ( $(date +%s) - $(date -d "${up#* }" +%s) ) / 86400 ))"
          [ "$d" -ge 3 ] && echo "   !! last updater run ${d}d ago - cron disabled/delayed? recover: gh workflow enable flake-update.yml" ;;
   esac
-  echo "   ci.yml (main):   $(gh run list --workflow ci.yml --branch main --limit 1 --json conclusion,createdAt --jq '.[0] | "\(.conclusion // "running") \(.createdAt)"' 2>/dev/null || echo unknown)"
+  echo "   ci.yml (main):   $(gh run list --workflow ci.yml --branch main --limit 1 --json conclusion,createdAt --jq '.[0] | "\(.conclusion | select(. != "") // "running") \(.createdAt)"' 2>/dev/null || echo unknown)"
 else
   echo "   gh not installed - CI state unknown"
 fi
