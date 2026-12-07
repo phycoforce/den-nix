@@ -70,21 +70,23 @@ generated files under `~/.config/homeops-mcp/`.
 
 ## Rebuilds
 
-Day-to-day rebuilds go through `just`, which runs the plan-gate first — it
-refuses a lock whose non-trivial derivations no substituter can serve:
+Day-to-day rebuilds go through the mise tasks in `mise.toml` (`mise tasks`
+lists them; run `mise trust` once per checkout), which run the plan-gate
+first — it refuses a lock whose non-trivial derivations no substituter can
+serve:
 
 ```sh
-just sync && just switch    # adopt the lock the daily CI updater already proved
-just update && just switch  # bump inputs locally, newer than the bot
-just switch                 # rebuild the current lock (repo checkout)
-just switch-installed       # same, from /etc/nixos/den-desktop
+mise run sync && mise run switch    # adopt the lock the daily CI updater already proved
+mise run update && mise run switch  # bump inputs locally, newer than the bot
+mise run switch                     # rebuild the current lock (repo checkout)
+mise run switch-installed           # same, from /etc/nixos/den-desktop
 ```
 
-For kernel or NVIDIA driver changes use `just boot` and reboot: a live switch
+For kernel or NVIDIA driver changes use `mise run boot` and reboot: a live switch
 can activate new NVIDIA userspace under the still-running old kernel and break
 `nvidia-persistenced.service` until the next boot.
 
-When `just` is unavailable (e.g. the first rebuild after install), the raw,
+When mise is unavailable (e.g. the first rebuild after install), the raw,
 ungated command — the explicit cache options matter until a generation
 carrying the cache settings has been built:
 
@@ -98,9 +100,10 @@ sudo nixos-rebuild switch \
 
 ## Troubleshooting
 
-If an update is held back, `just status` shows on one screen whether the
-problem is upstream, the binary cache, or local tooling; `just hydra-check
-<pkg>` distinguishes "Hydra is merely behind" from "broken upstream".
+If an update is held back, `mise run status` shows on one screen whether the
+problem is upstream, the binary cache, or local tooling; `mise run
+hydra-check <pkg>` distinguishes "Hydra is merely behind" from "broken
+upstream".
 
 Health checks after a rebuild or boot:
 

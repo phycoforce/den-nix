@@ -103,14 +103,14 @@ func (c *Client) Verdict(ctx context.Context, pname, out, system string) Verdict
 	job := "nixpkgs." + pname + "." + system
 	if c.lookups >= c.MaxLookups {
 		return Verdict{Class: Inconclusive, Detail: fmt.Sprintf(
-			"lookup skipped (budget of %d spent); check: just hydra-check %s", c.MaxLookups, pname)}
+			"lookup skipped (budget of %d spent); check: mise run hydra-check %s", c.MaxLookups, pname)}
 	}
 	c.lookups++
 
 	project, jobsetName := splitJobset(c.Jobset)
 	builds, err := c.latestBuilds(ctx, project, jobsetName, job)
 	if err != nil {
-		return Verdict{Class: Inconclusive, Detail: fmt.Sprintf("Hydra unreachable; check: just hydra-check %s", pname)}
+		return Verdict{Class: Inconclusive, Detail: fmt.Sprintf("Hydra unreachable; check: mise run hydra-check %s", pname)}
 	}
 	if len(builds) == 0 {
 		return Verdict{Class: NoJob, Detail: fmt.Sprintf(
@@ -143,7 +143,7 @@ func (c *Client) Verdict(ctx context.Context, pname, out, system string) Verdict
 		nstatus = statusName(newest.statusStr())
 	}
 	return Verdict{Class: Inconclusive, Detail: fmt.Sprintf(
-		"none of %s's last 10 builds made this output (newest: %s/build/%d, %s); check: just hydra-check %s",
+		"none of %s's last 10 builds made this output (newest: %s/build/%d, %s); check: mise run hydra-check %s",
 		job, c.BaseURL, newest.ID, nstatus, pname)}
 }
 

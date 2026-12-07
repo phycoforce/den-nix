@@ -24,7 +24,7 @@ type DryRunOptions struct {
 	// nixConfig/nix.conf append AFTER a CLI override, so only a plain
 	// assignment to the base setting actually excludes a cache.
 	SubstitutersOverride []string
-	// ExtraArgs is "--" passthrough (e.g. just check-tip's
+	// ExtraArgs is "--" passthrough (e.g. the check-tip task's
 	// --override-input).
 	ExtraArgs []string
 }

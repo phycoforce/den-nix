@@ -135,7 +135,7 @@ gate_reason() { # gate_reason <gate-stderr>: one classified line for hold()
         new/failed-upstream) reasons+=("failed upstream on Hydra: $pnames - self-heals once nixos-unstable ships a fix, never re-baseline") ;;
         new/hydra-pending) reasons+=("Hydra pending: $pnames - self-heals once Hydra finishes, never re-baseline") ;;
         new/no-hydra-job) reasons+=("baseline-stale: $pnames - no Hydra job, never self-heals, re-baseline if cheap") ;;
-        new/inconclusive) reasons+=("unserved: $pnames - Hydra inconclusive, run just hydra-check before re-baselining") ;;
+        new/inconclusive) reasons+=("unserved: $pnames - Hydra inconclusive, run mise run hydra-check before re-baselining") ;;
       esac
     done
   done

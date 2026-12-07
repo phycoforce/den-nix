@@ -8,7 +8,7 @@ import (
 )
 
 func TestParseGateArgs_DashDashPassthrough(t *testing.T) {
-	// just check-tip's exact shape: -- --override-input nixpkgs
+	// The check-tip task's exact shape: -- --override-input nixpkgs
 	// github:NixOS/nixpkgs/<rev>.
 	a, err := parseGateArgs([]string{
 		"--cold", "--policy", "/p.json", "--repo", "/r",

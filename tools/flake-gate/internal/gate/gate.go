@@ -129,7 +129,7 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 		// Both lines belong on stdout (Summary), never Stderr.
 		detail := "   (this is NOT substituter health"
 		if in.NixpkgsAgeDays != nil {
-			detail += fmt.Sprintf("; lock is %dd old - probe a candidate with: just check-tip)", *in.NixpkgsAgeDays)
+			detail += fmt.Sprintf("; lock is %dd old - probe a candidate with: mise run check-tip)", *in.NixpkgsAgeDays)
 		} else {
 			detail += ")"
 		}
@@ -469,7 +469,7 @@ func nextHint(class hydra.Class, jobset string) string {
 	case hydra.Pending:
 		return "   next: hold - self-heals once Hydra finishes and the cache catches up. Never re-baseline it."
 	default:
-		return "   next: if Hydra never builds it and it is cheap (wrapper, repack, unfree blob), re-measure with: just gate-baseline; otherwise hold."
+		return "   next: if Hydra never builds it and it is cheap (wrapper, repack, unfree blob), re-measure with: mise run gate-baseline; otherwise hold."
 	}
 }
 
