@@ -29,7 +29,7 @@ var realBlock = []policy.BlockEntry{
 	{Prefix: "linux-cachyos", Hint: "attic.xuyh0120.win/lantian"},
 	{Prefix: "nvidia-x11", Hint: "attic.xuyh0120.win/lantian or phycoforce.cachix.org"},
 	{Prefix: "mesa", Hint: "cache.nixos.org"},
-	{Prefix: "niri", Hint: "cache.nixos.org (Hydra, not in 'tested'; probe: just hydra-check niri)"},
+	{Prefix: "niri", Hint: "cache.nixos.org (Hydra, not in 'tested'; probe: mise run hydra-check niri)"},
 }
 
 func testPolicy(t *testing.T, substituters []string, maxBuilds, maxI686 int) policy.Compiled {
@@ -182,7 +182,7 @@ func TestRun_EmptyPlanBothLinesGoToStdoutNotStderr(t *testing.T) {
 		t.Fatalf("Stderr = %v, want empty (both lines belong on stdout)", res.Stderr)
 	}
 	want := ">> plan-gate: plan is empty - closure already realized locally; nothing to prove.\n" +
-		"   (this is NOT substituter health; lock is 5d old - probe a candidate with: just check-tip)"
+		"   (this is NOT substituter health; lock is 5d old - probe a candidate with: mise run check-tip)"
 	if res.Summary != want {
 		t.Fatalf("Summary:\n got:  %q\n want: %q", res.Summary, want)
 	}

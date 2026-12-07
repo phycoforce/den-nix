@@ -1,4 +1,4 @@
-# flake-gate: the lock gate run by the justfile and flake-update.sh. Repo rules
+# flake-gate: the lock gate run by mise tasks and flake-update.sh. Repo rules
 # live here; the engine (tools/flake-gate) only reads the rendered policy JSON.
 { config, ... }:
 {
@@ -26,27 +26,27 @@
         }
         {
           prefix = "mesa";
-          hint = "cache.nixos.org (Hydra; probe: just hydra-check mesa)";
+          hint = "cache.nixos.org (Hydra; probe: mise run hydra-check mesa)";
         }
         {
           prefix = "niri";
-          hint = "cache.nixos.org (Hydra, not in 'tested'; probe: just hydra-check niri)";
+          hint = "cache.nixos.org (Hydra, not in 'tested'; probe: mise run hydra-check niri)";
         }
         {
           prefix = "quickshell";
-          hint = "cache.nixos.org (probe: just hydra-check quickshell)";
+          hint = "cache.nixos.org (probe: mise run hydra-check quickshell)";
         }
         {
           prefix = "xwayland-satellite";
-          hint = "cache.nixos.org (probe: just hydra-check xwayland-satellite)";
+          hint = "cache.nixos.org (probe: mise run hydra-check xwayland-satellite)";
         }
         {
           prefix = "ghostty";
-          hint = "cache.nixos.org (probe: just hydra-check ghostty)";
+          hint = "cache.nixos.org (probe: mise run hydra-check ghostty)";
         }
         {
           prefix = "sddm-unwrapped";
-          hint = "cache.nixos.org (probe: just hydra-check kdePackages.sddm)";
+          hint = "cache.nixos.org (probe: mise run hydra-check kdePackages.sddm)";
         }
         {
           prefix = "webkitgtk";

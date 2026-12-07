@@ -51,7 +51,7 @@ type gateArgs struct {
 	PolicyPath    string
 	Repo          string
 	JSONPath      string
-	Extra         []string // "--" passthrough, e.g. just check-tip's --override-input
+	Extra         []string // "--" passthrough, e.g. the check-tip task's --override-input
 }
 
 func parseGateArgs(args []string, errOut io.Writer) (gateArgs, error) {

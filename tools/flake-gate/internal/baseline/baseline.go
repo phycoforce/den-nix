@@ -39,7 +39,7 @@ func Header(measuredDate, rev string) []string {
 		"# healthy lock - unfree repacks, FHS envs, repo-owned flake packages,",
 		"# per-config builds. The gate tolerates these; they compile at switch",
 		"# time, so review the cost of every newly added entry (the writer",
-		"# prints them). Regenerate with: just gate-baseline",
+		"# prints them). Regenerate with: mise run gate-baseline",
 		"# (cold store, own cache excluded: the own cache only proves what a",
 		"# PAST run pushed, not what a candidate lock will need). Re-measuring",
 		"# MERGES with existing entries - an incremental cache means one",
