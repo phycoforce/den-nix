@@ -16,10 +16,13 @@ revs() {
 }
 
 scratch=""
+trap '[ -z "$scratch" ] || rm -f "$scratch"' EXIT
 if [ -z "$old" ]; then
   scratch="$(mktemp "${TMPDIR:-/tmp}/flake.lock.head.XXXXXX")"
   git show HEAD:flake.lock >"$scratch"
   old="$scratch"
 fi
-diff -u <(revs "$old") <(revs "$new") || true
-[ -z "$scratch" ] || rm -f "$scratch"
+# Captured first: a jq failure inside <(...) is invisible to set -e.
+old_revs="$(revs "$old")"
+new_revs="$(revs "$new")"
+diff -u <(printf '%s\n' "$old_revs") <(printf '%s\n' "$new_revs") || [ "$?" -eq 1 ]
