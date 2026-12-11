@@ -18,6 +18,7 @@
       in
       {
         home.packages = with pkgs; [
+          picard
           plexDesktop
           plexamp
           spotify
