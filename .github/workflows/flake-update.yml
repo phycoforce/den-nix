@@ -15,6 +15,10 @@ on:
         description: Space-separated root inputs to try (empty = all)
         required: false
         default: ""
+      attempt:
+        description: Set by the workflow itself when it starts over on another runner
+        required: false
+        default: "1"
 
 permissions: {}
 
@@ -30,6 +34,7 @@ jobs:
     timeout-minutes: 300
     permissions:
       contents: write # push the flake.lock commit to main
+      actions: write # start over on another runner
     steps:
       # Load-bearing: a ~30 GiB realized closure does not fit a stock runner.
       - name: Free disk space
@@ -83,10 +88,31 @@ jobs:
         id: update
         env:
           REQUESTED_INPUTS: ${{ inputs.only }}
+          ATTEMPT: ${{ inputs.attempt || '1' }}
         run: |
           set -euo pipefail
           read -ra reqs <<<"${REQUESTED_INPUTS:-}"
-          nix run .#flake-gate -- update --ci -- "${reqs[@]}"
+          rc=0
+          nix run .#flake-gate -- update --ci --wait 2m -- "${reqs[@]}" || rc=$?
+          # Exit 2: a cache was unreachable and something needed it. Some
+          # runners never get through to cache.lantian.pub while others do, so
+          # a new one beats a long wait.
+          if [ "$rc" -eq 2 ] && [ "$ATTEMPT" -lt 3 ]; then
+            echo "retry=$((ATTEMPT + 1))" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          exit "$rc"
+
+      - name: Start over on another runner
+        if: steps.update.outputs.retry != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NEXT: ${{ steps.update.outputs.retry }}
+          REQUESTED_INPUTS: ${{ inputs.only }}
+        run: |
+          gh workflow run flake-update.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" \
+            -f attempt="$NEXT" -f only="$REQUESTED_INPUTS"
+          echo "::notice::A cache was unreachable from this runner; attempt $NEXT of 3 started on another one."
 
       - name: Build host toplevel
         id: build
