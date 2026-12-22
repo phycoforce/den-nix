@@ -45,6 +45,16 @@ func DryRunPlan(ctx context.Context, opts DryRunOptions) (stderr string, exitCod
 	cmd.Dir = opts.Dir
 	// The plan is parsed, and Lix obeys FORCE_COLOR even into a pipe.
 	cmd.Env = append(os.Environ(), "NO_COLOR=1")
+	if len(opts.SubstitutersOverride) > 0 {
+		// nix applies the trust it saved in trusted-settings.json even with
+		// accept-flake-config off, re-adding the cache being excluded.
+		empty, err := os.MkdirTemp("", "flake-gate-data.*")
+		if err != nil {
+			return "", -1, err
+		}
+		defer os.RemoveAll(empty)
+		cmd.Env = append(cmd.Env, "NIX_DATA_HOME="+empty, "XDG_DATA_HOME="+empty)
+	}
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
 	runErr := cmd.Run()
