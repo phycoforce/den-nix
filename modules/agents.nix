@@ -30,7 +30,13 @@
         homeopsMcpSecretDomain2Path = homeopsMcp.secretDomain2;
         homeopsMcpMeminiApiKeyPath = homeopsMcp.meminiApiKey;
 
-        claudeCode = pkgs.claude-code;
+        # Ahead-of-channel manifest from nixpkgs master; inert (delete it) once the pin catches up.
+        claudeCodeManifest = lib.importJSON ./_home/claude-code-manifest.json;
+        claudeCode =
+          if lib.versionOlder pkgs.claude-code.version claudeCodeManifest.version then
+            pkgs.claude-code.override { manifest = claudeCodeManifest; }
+          else
+            pkgs.claude-code;
         claudeBin = "${claudeCode}/bin/claude";
         codexBin = "${pkgs.codex}/bin/codex";
         remarshalBin = "${pkgs.remarshal}/bin/remarshal";
