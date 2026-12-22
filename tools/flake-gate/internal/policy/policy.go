@@ -35,6 +35,22 @@ type Commands struct {
 	HydraCheck    string `json:"hydraCheck"` // a pname is appended
 }
 
+// Check is one of the repo's own tests a candidate lock must pass after the
+// gate, run with sh in a scratch copy of the repo. Files it regenerates there
+// are kept with the lock.
+type Check struct {
+	Name string `json:"name"`
+	Run  string `json:"run"`
+	// CIOnly skips it unless updating with --ci.
+	CIOnly bool `json:"ciOnly"`
+}
+
+// Update configures `flake-gate update`.
+type Update struct {
+	CommitSubject string  `json:"commitSubject"`
+	Checks        []Check `json:"checks"`
+}
+
 // Policy is the policy file's JSON schema. Only toplevel and substituters are
 // required.
 type Policy struct {
@@ -54,6 +70,7 @@ type Policy struct {
 	KmodClosureRegex    string       `json:"kmodClosureRegex"`
 	Block               []BlockEntry `json:"block"`
 	Commands            Commands     `json:"commands"`
+	Update              Update       `json:"update"`
 }
 
 const (
@@ -101,6 +118,9 @@ func (p Policy) defaulted() Policy {
 	}
 	if p.KmodClosureRegex == "" {
 		p.KmodClosureRegex = DefaultKmodClosureRegex
+	}
+	if p.Update.CommitSubject == "" {
+		p.Update.CommitSubject = "chore(lock): update flake inputs"
 	}
 	if p.Commands.CheckTip == "" {
 		p.Commands.CheckTip = "flake-gate gate --policy <file> -- --override-input nixpkgs github:NixOS/nixpkgs/<rev>"
@@ -157,6 +177,11 @@ func (p Policy) Compile() (Compiled, error) {
 	kmod, err := regexp.Compile(p.KmodClosureRegex)
 	if err != nil {
 		return Compiled{}, fmt.Errorf("policy: kmodClosureRegex: %w", err)
+	}
+	for i, c := range p.Update.Checks {
+		if c.Name == "" || c.Run == "" {
+			return Compiled{}, fmt.Errorf("policy: update.checks[%d] needs a name and a run command", i)
+		}
 	}
 	for i, b := range p.Block {
 		if b.Prefix == "" {

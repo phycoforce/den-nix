@@ -1,6 +1,7 @@
-// Command flake-gate is the repo's lock gate: would anything unserved
-// compile locally?
-// Subcommand style: "flake-gate gate ...".
+// Command flake-gate keeps a NixOS flake.lock cheap to switch to.
+//
+//	flake-gate gate     would anything no cache serves compile locally?
+//	flake-gate update   bump inputs, holding back only what the gate refuses
 package main
 
 import (
@@ -30,14 +31,16 @@ func main() {
 
 func run(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "flake-gate: expected a subcommand (gate)")
+		fmt.Fprintln(os.Stderr, "flake-gate: expected a subcommand (gate or update)")
 		return 1
 	}
 	switch args[0] {
 	case "gate":
 		return runGate(args[1:])
+	case "update":
+		return runUpdate(args[1:])
 	default:
-		fmt.Fprintf(os.Stderr, "flake-gate: unknown subcommand %q (want: gate)\n", args[0])
+		fmt.Fprintf(os.Stderr, "flake-gate: unknown subcommand %q (want: gate or update)\n", args[0])
 		return 1
 	}
 }

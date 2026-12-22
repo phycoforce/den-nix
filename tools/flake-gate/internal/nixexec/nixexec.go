@@ -6,6 +6,7 @@ package nixexec
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -93,6 +94,34 @@ func Substituters(ctx context.Context, dir string) []string {
 		return nil
 	}
 	return strings.Fields(string(out))
+}
+
+// FlakeUpdate moves inputs of dir's flake.lock to their tips, copying nix's
+// output to log and returning it.
+func FlakeUpdate(ctx context.Context, dir string, inputs []string, acceptFlakeConfig bool, log io.Writer) (string, error) {
+	args := append([]string{"flake", "update"}, inputs...)
+	if acceptFlakeConfig {
+		args = append(args, "--accept-flake-config")
+	}
+	var out bytes.Buffer
+	cmd := exec.CommandContext(ctx, "nix", args...)
+	cmd.Dir = dir
+	cmd.Stdout = io.MultiWriter(log, &out)
+	cmd.Stderr = cmd.Stdout
+	err := cmd.Run()
+	return out.String(), err
+}
+
+// BuildToplevel really builds the system, without leaving a result link.
+func BuildToplevel(ctx context.Context, dir, toplevel string, acceptFlakeConfig bool) error {
+	args := []string{"build", toplevel, "--print-build-logs", "--keep-going", "--no-link"}
+	if acceptFlakeConfig {
+		args = append(args, "--accept-flake-config")
+	}
+	cmd := exec.CommandContext(ctx, "nix", args...)
+	cmd.Dir = dir
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd.Run()
 }
 
 // DerivationShow runs `nix derivation show` over a batch of drv paths,

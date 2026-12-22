@@ -123,6 +123,33 @@
           writeBaseline = "mise run gate-baseline";
           hydraCheck = "mise run hydra-check";
         };
+        update = {
+          commitSubject = "chore(lock): scheduled input update";
+          checks = [
+            # flake.nix is generated and a bump can change its codegen.
+            {
+              name = "write-flake regeneration";
+              run = "nix run .#write-flake --accept-flake-config >/dev/null";
+            }
+            # The rest is what ci.yml would run: a GITHUB_TOKEN push never
+            # triggers it.
+            {
+              name = "flake check";
+              run = "nix flake check --accept-flake-config";
+              ciOnly = true;
+            }
+            {
+              name = "fmt-check";
+              run = "git ls-files -z '*.nix' | xargs -0 nix --accept-flake-config fmt -- --check";
+              ciOnly = true;
+            }
+            {
+              name = "lint";
+              run = "nix build .#checks.x86_64-linux.pre-commit --accept-flake-config --no-link";
+              ciOnly = true;
+            }
+          ];
+        };
       };
 
       policyFile = pkgs.writeText "flake-gate-policy.json" (builtins.toJSON policy);
@@ -135,8 +162,11 @@
         # No subPackages: it would also narrow checkPhase's go test to cmd/.
         doCheck = true;
         nativeBuildInputs = [ pkgs.makeWrapper ];
+        nativeCheckInputs = [ pkgs.git ];
         postInstall = ''
-          wrapProgram $out/bin/flake-gate --set-default FLAKE_GATE_POLICY ${policyFile}
+          wrapProgram $out/bin/flake-gate \
+            --set-default FLAKE_GATE_POLICY ${policyFile} \
+            --suffix PATH : ${pkgs.lib.makeBinPath [ pkgs.git ]}
         '';
         meta = {
           license = pkgs.lib.licenses.mit;
