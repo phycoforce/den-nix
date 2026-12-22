@@ -140,7 +140,7 @@ func TestWriteBaselineFile_HeaderNamesThePolicyCommand(t *testing.T) {
 	}
 }
 
-// scripts/flake-update.sh reads these fields.
+// The fields a caller of --json decides on.
 func TestWriteJSONResult(t *testing.T) {
 	write := func(code int, r gate.Result) map[string]any {
 		t.Helper()

@@ -3,7 +3,7 @@ name: Flake update
 # Pushes DIRECTLY to main with GITHUB_TOKEN, and GitHub creates no workflow
 # runs for token-authored pushes - so ci.yml will NOT re-run (deliberate: no
 # duplicate multi-GiB build). That is why this job must itself run every gate
-# ci.yml would have run before it pushes (scripts/flake-update.sh --ci does).
+# ci.yml would have run before it pushes (flake-gate update --ci does).
 
 on:
   schedule:
@@ -75,9 +75,10 @@ jobs:
           # explicit push after success instead.
           skipPush: true
 
-      # The dispatch input reaches the script only through env, and is
-      # word-split after a character-set check inside it - so it can never
-      # smuggle flags into `nix flake update`.
+      # The dispatch input reaches the updater only through env and after `--`,
+      # where it refuses anything but input names - so it can never smuggle
+      # flags into `nix flake update`. The gate is built from the current lock,
+      # so a candidate can never break the tool that judges it.
       - name: Update inputs and gate each candidate lock
         id: update
         env:
@@ -85,22 +86,7 @@ jobs:
         run: |
           set -euo pipefail
           read -ra reqs <<<"${REQUESTED_INPUTS:-}"
-          ./scripts/flake-update.sh --ci "${reqs[@]}"
-
-      # Before the build: once the closure is realized the gate has nothing left
-      # to judge. It works in its own checkout and can never fail this job.
-      - name: Trial the Go updater
-        if: ${{ !cancelled() && steps.update.outcome != 'skipped' }}
-        continue-on-error: true
-        timeout-minutes: 60
-        env:
-          REQUESTED_INPUTS: ${{ inputs.only }}
-          BASH_CHANGED: ${{ steps.update.outputs.changed }}
-          BASH_HELD: ${{ steps.update.outputs.held }}
-        run: |
-          set -euo pipefail
-          read -ra reqs <<<"${REQUESTED_INPUTS:-}"
-          ./scripts/flake-update-trial.sh "${reqs[@]}"
+          nix run .#flake-gate -- update --ci -- "${reqs[@]}"
 
       - name: Build host toplevel
         id: build
