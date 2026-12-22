@@ -98,6 +98,27 @@
         "type": "github"
       }
     },
+    "flake-gate": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797951812,
+        "narHash": "sha256-V1OK7wLYlia/6+CyxNWJ94SaavhoRf8qk7Hj8TKMbUQ=",
+        "owner": "phycoforce",
+        "repo": "flake-gate",
+        "rev": "580235f5854b2164b61051ec4a465aa7e78c7543",
+        "type": "github"
+      },
+      "original": {
+        "owner": "phycoforce",
+        "ref": "v0.1.0",
+        "repo": "flake-gate",
+        "type": "github"
+      }
+    },
     "flake-parts": {
       "inputs": {
         "nixpkgs-lib": [
@@ -345,6 +366,7 @@
         "den": "den",
         "disko": "disko",
         "flake-file": "flake-file",
+        "flake-gate": "flake-gate",
         "flake-parts": "flake-parts",
         "git-hooks": "git-hooks",
         "home-manager": "home-manager",

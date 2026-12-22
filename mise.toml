@@ -9,11 +9,11 @@ host = "temperantia"
 installed_flake = "/etc/nixos/den-desktop#{{vars.host}}"
 toplevel = ".#nixosConfigurations.{{vars.host}}.config.system.build.toplevel"
 upstream_ref = "nixos-unstable"
-# The gate is flake-gate (tools/flake-gate, rules in modules/flake-gate.nix;
+# The gate is flake-gate (its own repo, rules in modules/flake-gate.nix;
 # shared with .github/workflows/flake-update.yml): it judges a lock by
 # substituter narinfo probes, never by hand-maintained package lists, and
 # exits 2 rather than blaming upstream when the network is degraded.
-gate = "nix {{vars.nix_flags}} run .#flake-gate -- gate"
+gate = "nix {{vars.nix_flags}} run .#flake-gate -- check"
 updater = "nix {{vars.nix_flags}} run .#flake-gate -- update"
 
 [task_config]
