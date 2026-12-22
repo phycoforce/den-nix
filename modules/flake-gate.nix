@@ -13,14 +13,9 @@ let
       prefix = "linux-cachyos";
       hint = "cache.lantian.pub/lantian (bump nix-cachyos-kernel only when its release branch is cached; probe: curl -sI <cache>/<hash>.narinfo)";
     }
-    # Deliberately NOT a bare "nvidia" prefix: nvidia-open and
-    # nvidia-persistenced are never publicly cached for this kernel
-    # (cheap, so baseline-tolerated); a bare prefix would hold every
-    # kernel bump forever.
-    {
-      prefix = "nvidia-x11";
-      hint = "cache.lantian.pub/lantian or phycoforce.cachix.org (unfree: cache.nixos.org never carries it)";
-    }
+    # Deliberately no "nvidia" prefix: no public cache has nvidia-open,
+    # nvidia-persistenced or the 32-bit part of nvidia-x11 for this kernel.
+    # They are cheap repacks, so the baseline tolerates them.
     {
       prefix = "mesa";
       hint = "cache.nixos.org (Hydra; probe: mise run hydra-check mesa)";
@@ -92,7 +87,7 @@ in
   # bump only changes on purpose. To upgrade, edit the tag and run
   # `mise run write-flake` and `nix flake update flake-gate`.
   flake-file.inputs.flake-gate = {
-    url = "github:phycoforce/flake-gate/v0.5.0";
+    url = "github:phycoforce/flake-gate/v0.6.0";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 

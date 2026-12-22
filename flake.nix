@@ -26,7 +26,7 @@
     };
     flake-file.url = "github:denful/flake-file";
     flake-gate = {
-      url = "github:phycoforce/flake-gate/v0.5.0";
+      url = "github:phycoforce/flake-gate/v0.6.0";
       inputs.nixpkgs.follows = "nixpkgs";
     };
     flake-parts = {
