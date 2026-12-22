@@ -1,7 +1,6 @@
-// Package policy holds the repo-specific rules (BLOCK list,
-// config-artifact/kmod carve-outs, caps) as data loaded from a
-// JSON file the Nix side renders - this package never hardcodes a repo
-// fact itself.
+// Package policy holds the gate's rules as data loaded from a JSON file. It
+// defaults what is true of any NixOS configuration; repo facts (BLOCK list,
+// substituters, own cache) only ever come from that file.
 package policy
 
 import (
@@ -28,9 +27,23 @@ type BlockEntry struct {
 	Hint   string `json:"hint"`
 }
 
-// Policy is the JSON schema the Nix side renders (modules/flake-gate.nix).
+// Commands are the follow-up commands the gate's hints name, so a repo that
+// wraps the gate in a task runner can point at its own tasks.
+type Commands struct {
+	CheckTip      string `json:"checkTip"`
+	WriteBaseline string `json:"writeBaseline"`
+	HydraCheck    string `json:"hydraCheck"` // a pname is appended
+}
+
+// Policy is the policy file's JSON schema. Only toplevel and substituters are
+// required.
 type Policy struct {
-	Toplevel            string       `json:"toplevel"`
+	Toplevel string `json:"toplevel"`
+	// AcceptFlakeConfig passes --accept-flake-config. Off by default: a
+	// flake's nixConfig can name substituters and keys nobody vetted. A flake
+	// that names its own caches there needs it on, or those caches and their
+	// public keys in nix.conf.
+	AcceptFlakeConfig   bool         `json:"acceptFlakeConfig"`
 	Baseline            string       `json:"baseline"`
 	Substituters        []string     `json:"substituters"`
 	OwnCache            string       `json:"ownCache"`
@@ -40,7 +53,21 @@ type Policy struct {
 	ConfigArtifactRegex string       `json:"configArtifactRegex"`
 	KmodClosureRegex    string       `json:"kmodClosureRegex"`
 	Block               []BlockEntry `json:"block"`
+	Commands            Commands     `json:"commands"`
 }
+
+const (
+	// DefaultConfigArtifactRegex matches per-configuration NixOS/Home Manager
+	// artifacts: no cache can ever serve them and they cost nothing to build,
+	// so they are dropped without consulting the baseline. Keep it structural:
+	// a real package must never match.
+	DefaultConfigArtifactRegex = `^(unit-.+[.](service|timer|socket|target|mount|automount|slice|path|scope)|initrd-|system-path$|home-manager-path$|home-manager-files$|home-manager-generation$|nixos-system-|etc$|etc-|graphics-drivers$|system-generators$|user-generators$|X-Restart-Triggers|options[.]json$|home-configuration-reference-manpage$|.+[.]conf$|sddm-wrapped$|security-wrapper($|-)|pam[.]d$|hm-modules-messages$|jack-libs$)`
+
+	// DefaultKmodClosureRegex matches host-specific kernel-module closures on
+	// the FULL store name: PnameOf's version strip would collapse them onto
+	// the kernel's own pname and fire a BLOCK rule for it.
+	DefaultKmodClosureRegex = `^linux-.+-modules(-shrunk)?$`
+)
 
 // Compiled is a Policy with its regexes pre-compiled once at load time.
 type Compiled struct {
@@ -67,7 +94,22 @@ func (p Policy) defaulted() Policy {
 		p.Hydra.MaxLookups = 10
 	}
 	if p.Baseline == "" {
-		p.Baseline = "scripts/plan-gate-baseline.txt"
+		p.Baseline = "flake-gate-baseline.txt"
+	}
+	if p.ConfigArtifactRegex == "" {
+		p.ConfigArtifactRegex = DefaultConfigArtifactRegex
+	}
+	if p.KmodClosureRegex == "" {
+		p.KmodClosureRegex = DefaultKmodClosureRegex
+	}
+	if p.Commands.CheckTip == "" {
+		p.Commands.CheckTip = "flake-gate gate --policy <file> -- --override-input nixpkgs github:NixOS/nixpkgs/<rev>"
+	}
+	if p.Commands.WriteBaseline == "" {
+		p.Commands.WriteBaseline = "flake-gate gate --policy <file> --write-baseline --cold"
+	}
+	if p.Commands.HydraCheck == "" {
+		p.Commands.HydraCheck = "nix run nixpkgs#hydra-check --"
 	}
 	return p
 }
@@ -84,8 +126,7 @@ func ResolvePath(flagVal string, getenv func(string) string) (string, error) {
 	return "", fmt.Errorf("no policy file given: pass --policy FILE or set FLAKE_GATE_POLICY")
 }
 
-// Load reads and validates a policy JSON file, applying defaults for
-// omitted fields.
+// Load reads and compiles a policy JSON file.
 func Load(path string) (Compiled, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -95,22 +136,19 @@ func Load(path string) (Compiled, error) {
 	if err := json.Unmarshal(data, &p); err != nil {
 		return Compiled{}, fmt.Errorf("parsing policy %s: %w", path, err)
 	}
-	p = p.defaulted()
 	return p.Compile()
 }
 
-// Compile validates p and pre-compiles its regexes. Exported so tests
-// outside this package can build a Compiled from a literal Policy without
-// a file on disk.
+// Compile applies defaults for omitted fields, validates p and pre-compiles
+// its regexes. Exported so tests outside this package can build a Compiled
+// from a literal Policy without a file on disk.
 func (p Policy) Compile() (Compiled, error) {
+	p = p.defaulted()
 	if p.Toplevel == "" {
 		return Compiled{}, fmt.Errorf("policy: \"toplevel\" is required")
 	}
 	if len(p.Substituters) == 0 {
 		return Compiled{}, fmt.Errorf("policy: \"substituters\" must be non-empty")
-	}
-	if p.ConfigArtifactRegex == "" || p.KmodClosureRegex == "" {
-		return Compiled{}, fmt.Errorf("policy: \"configArtifactRegex\" and \"kmodClosureRegex\" are required")
 	}
 	car, err := regexp.Compile(p.ConfigArtifactRegex)
 	if err != nil {

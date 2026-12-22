@@ -101,71 +101,58 @@ bump() { # bump <lockfile-out-of-band-log> <inputs...>; fails on rate-limit lies
   fi
 }
 
-gate_reason() { # gate_reason <gate-stderr>: one classified line for hold()
-  local err="$1" kind class pnames reasons=() joined line detail
-  if grep -q '^!! plan-gate: evaluation failed' "$err"; then
-    # the gate's "   eval: <class> - <detail>" line; the last one, so a
-    # look-alike line inside nix's own trace never wins.
-    line="$(sed -nE 's/^   eval: //p' "$err" | tail -1)"
-    class="${line%% - *}"; detail="${line#* - }"
-    case "$class" in
-      unfree) echo "eval failed, needs a repo change: $detail - allowlist it as unfree or drop its consumer; never self-heals" ;;
-      non-source|unsupported-platform|refused) echo "eval failed, needs a repo change: $detail - never self-heals" ;;
-      insecure) echo "eval failed, needs a repo change: $detail - permit it or drop its consumer; self-heals only once nixpkgs ships a fix" ;;
-      broken) echo "eval failed: $detail - self-heals once nixpkgs fixes it" ;;
-      other) echo "eval failed: $detail - see the run log" ;;
-      *) echo "eval failed" ;;
-    esac
-    return
-  fi
-  # Grouped by the gate's per-row Hydra verdict: whether a hold self-heals is
-  # what the reader of a commit body or annotation needs first.
-  for kind in blocked new; do
-    for class in failed-upstream hydra-pending no-hydra-job inconclusive; do
-      pnames="$(awk -v k="$kind" -v c="$class" '
-        /^!! VIOLATION: / { p = $3; vk = (/ would compile locally/ ? "blocked" : "new"); next }
-        /^   hydra: / && p != "" { if (vk == k && $2 == c) print p; p = "" }
-      ' "$err" | sort -u | tr '\n' ' ')"
-      pnames="${pnames% }"
-      [ -n "$pnames" ] || continue
-      case "$kind/$class" in
-        blocked/failed-upstream) reasons+=("blocked, failed upstream on Hydra: $pnames - self-heals once nixos-unstable ships a fix") ;;
-        blocked/hydra-pending) reasons+=("blocked, Hydra pending: $pnames - self-heals once Hydra finishes") ;;
-        blocked/*) reasons+=("blocked: $pnames - see the BLOCK hint in the run log") ;;
-        new/failed-upstream) reasons+=("failed upstream on Hydra: $pnames - self-heals once nixos-unstable ships a fix, never re-baseline") ;;
-        new/hydra-pending) reasons+=("Hydra pending: $pnames - self-heals once Hydra finishes, never re-baseline") ;;
-        new/no-hydra-job) reasons+=("baseline-stale: $pnames - no Hydra job, never self-heals, re-baseline if cheap") ;;
-        new/inconclusive) reasons+=("unserved: $pnames - Hydra inconclusive, run mise run hydra-check before re-baselining") ;;
-      esac
-    done
-  done
-  if grep -q '32-bit builds (cap' "$err"; then reasons+=("i686 over cap"); fi
-  if [ "${#reasons[@]}" -eq 0 ]; then
-    echo "gate failed (see run log)"
-    return
-  fi
-  joined="$(printf '%s; ' "${reasons[@]}")"
-  echo "${joined%; }"
+gate_reason() { # gate_reason <gate-json>: one classified line for hold()
+  # Violations are grouped by the gate's per-row Hydra verdict: whether a hold
+  # self-heals is what the reader of a commit body or annotation needs first.
+  jq -er '
+    def pnames($kind; $class):
+      [.violations[] | select(.kind == $kind and .hydraClass == $class) | .pname] | unique | join(" ");
+    if .eval then
+      .eval.detail as $d
+      | if .eval.class == "unfree" then "eval failed, needs a repo change: \($d) - allowlist it as unfree or drop its consumer; never self-heals"
+        elif .eval.class | IN("non-source", "unsupported-platform", "refused") then "eval failed, needs a repo change: \($d) - never self-heals"
+        elif .eval.class == "insecure" then "eval failed, needs a repo change: \($d) - permit it or drop its consumer; self-heals only once nixpkgs ships a fix"
+        elif .eval.class == "broken" then "eval failed: \($d) - self-heals once nixpkgs fixes it"
+        else "eval failed: \($d) - see the run log" end
+    else
+      [ (("blocked", "new") as $k
+         | ("failed-upstream", "hydra-pending", "no-hydra-job", "inconclusive") as $c
+         | pnames($k; $c) as $p
+         | select($p != "")
+         | if $k == "blocked" then
+             if $c == "failed-upstream" then "blocked, failed upstream on Hydra: \($p) - self-heals once nixos-unstable ships a fix"
+             elif $c == "hydra-pending" then "blocked, Hydra pending: \($p) - self-heals once Hydra finishes"
+             else "blocked: \($p) - see the BLOCK hint in the run log" end
+           elif $c == "failed-upstream" then "failed upstream on Hydra: \($p) - self-heals once nixos-unstable ships a fix, never re-baseline"
+           elif $c == "hydra-pending" then "Hydra pending: \($p) - self-heals once Hydra finishes, never re-baseline"
+           elif $c == "no-hydra-job" then "baseline-stale: \($p) - no Hydra job, never self-heals, re-baseline if cheap"
+           else "unserved: \($p) - Hydra inconclusive, run mise run hydra-check before re-baselining" end),
+        (select(.i686OverCap) | "i686 over cap") ]
+      | if length > 0 then join("; ") else "gate failed (see run log)" end
+    end
+  ' "$1" 2>/dev/null || echo "gate failed (see run log)"
 }
 
-# cannot_judge <lock-to-restore> <why> [gate-stderr]: an exit 2 that says
-# why - a bare "exit code 2" in CI reads like a broken input, not an outage.
+# cannot_judge <lock-to-restore> [why]: an exit 2 that says why - a bare "exit
+# code 2" in CI reads like a broken input, not an outage. Without <why> the
+# last gate run explains itself.
 cannot_judge() {
-  local lock="$1" why="$2" err="${3:-}" down=""
+  local lock="$1" why="${2:-}" err="" down="" advice="re-run once it recovers"
   cp -p "$lock" flake.lock
-  if [ -n "$err" ] && [ -f "$err" ]; then
-    [ -n "$why" ] || why="$(sed -nE 's/^\?\? plan-gate: (.*) - cannot judge this plan\.$/\1/p' "$err" | head -1)"
-    [ -n "$why" ] || why="$(sed -nE 's/^\?\? (plan-gate: )?//p' "$err" | head -1)"
-    down="$(sed -nE 's/^ +DOWN +//p' "$err" | paste -sd ',' - | sed 's/,/, /g')"
+  if [ -z "$why" ]; then
+    err="$workdir/gate.err"
+    why="$(jq -r '.reason // empty' "$workdir/gate.json" 2>/dev/null || true)"
+    down="$(jq -r '[.health[] | select(.up | not) | "\(.url) (\(.status))"] | join(", ")' "$workdir/gate.json" 2>/dev/null || true)"
+    if jq -e '.permanent' "$workdir/gate.json" >/dev/null 2>&1; then advice="re-running will not help, see the run log"; fi
   fi
   why="${why:-the gate could not judge}${down:+ (down: $down)}"
-  echo "?? flake-update: cannot judge - $why. No input was blamed or committed; re-run once it recovers." >&2
+  echo "?? flake-update: cannot judge - $why. No input was blamed or committed; $advice." >&2
   if [ "$MODE" = "ci" ]; then
-    echo "::error title=flake-update cannot judge::$why. No input was blamed or committed; re-run once it recovers."
+    echo "::error title=flake-update cannot judge::$why. No input was blamed or committed; $advice."
     {
       echo "## flake-update: cannot judge"
       echo
-      echo "$why. No input was blamed or committed; re-run once it recovers."
+      echo "$why. No input was blamed or committed; $advice."
       if [ -n "$err" ] && [ -s "$err" ]; then
         echo
         echo '```'
@@ -180,13 +167,14 @@ cannot_judge() {
 gate() { # gate <label>; uses the CURRENT worktree lock
   local label="$1" rc=0
   echo ">> gate [$label]: flake-gate"
-  # Both streams ride through files (a hold gets a classified reason, not "see
-  # log above", in a commit body) and are replayed.
-  "$GATE_BIN" gate --repo "$REPO_ROOT" >"$workdir/gate.out" 2>"$workdir/gate.err" || rc=$?
+  # The streams are for the log; every decision reads the JSON. Removed first:
+  # a gate that dies early must not be explained by the previous run's.
+  rm -f "$workdir/gate.json"
+  "$GATE_BIN" gate --repo "$REPO_ROOT" --json "$workdir/gate.json" >"$workdir/gate.out" 2>"$workdir/gate.err" || rc=$?
   cat "$workdir/gate.out"
   cat "$workdir/gate.err" >&2
   if [ "$rc" -ne 0 ]; then
-    gate_reason "$workdir/gate.err" >"$workdir/gate-reason"
+    gate_reason "$workdir/gate.json" >"$workdir/gate-reason"
     return "$rc"
   fi
   # flake.nix is generated and a bump can change its codegen: regenerate now so
@@ -235,7 +223,7 @@ if [ "${#MOVED[@]}" -eq 0 ]; then
   echo ">> flake-update: every requested input is already at its tip; nothing to verify."
 else
   rc=0; gate "batch" || rc=$?
-  if [ "$rc" -eq 2 ]; then cannot_judge "$snapshot" "" "$workdir/gate.err"; fi
+  if [ "$rc" -eq 2 ]; then cannot_judge "$snapshot"; fi
   if [ "$rc" -eq 0 ]; then
     for i in "${MOVED[@]}"; do RESULT[$i]=kept; NEWREV[$i]="$(rev_of "$i" flake.lock)"; done
     cp -p flake.lock "$good"
@@ -249,7 +237,7 @@ else
       if [ "$rc" -ne 0 ]; then hold "fetch/rate-limit while re-resolving" "$i"; [ "$rc" -eq 2 ] && cannot_judge "$good" "GitHub API rate-limited while re-resolving $i"; continue; fi
       if cmp -s flake.lock "$good"; then RESULT[$i]=current; continue; fi
       rc=0; gate "$i" || rc=$?
-      if [ "$rc" -eq 2 ]; then cannot_judge "$good" "" "$workdir/gate.err"; fi
+      if [ "$rc" -eq 2 ]; then cannot_judge "$good"; fi
       if [ "$rc" -eq 0 ]; then
         RESULT[$i]=kept; NEWREV[$i]="$(rev_of "$i" flake.lock)"; cp -p flake.lock "$good"
       else

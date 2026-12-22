@@ -2,6 +2,9 @@ package classify
 
 import (
 	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -159,6 +162,73 @@ func TestClassify_MultiDocMerge(t *testing.T) {
 	}
 	if rows := Classify(derivs); len(rows) != 2 {
 		t.Fatalf("got %d rows, want 2", len(rows))
+	}
+}
+
+// Each fixture is one nix version's `nix derivation show` of the same ten
+// derivations, cut down to the attributes the classifier reads.
+func TestClassify_SameRowsFromEveryNixVersion(t *testing.T) {
+	want := []Row{
+		{Drv: "0lhxx914nd3j4f1wv1q498arci22c6sx-fx-local.drv", Kind: Local, Trivial: true},
+		{Drv: "3rxas6j4x80hbi1z9jcb7m459ckflxlk-fx-multi-1.0.drv", Out: "lrqvajxz097l4wqdnigv3wjc0fcxiw61-fx-multi-1.0", Kind: Check},
+		{Drv: "98g65skqk76r8km4v8b2kk8f2mv34bzk-fx-structured-trivial.drv", Out: "bgmdy21pkix87jmyzbbmvfil4h77np0q-fx-structured-trivial", Kind: Check, Trivial: true},
+		{Drv: "c3yyr35yxsgaj2ivsxpzl3n64ffrd5ks-fx.tar.gz.drv", Kind: FOD},
+		{Drv: "cb2h94fi1crfqjymm62c4bwc6wx13bhi-fx-noout-1.0.drv", Out: "a913zyfih9vmrg72nv3kqw3qlydwr84w-fx-noout-1.0-bin", Kind: Check},
+		{Drv: "i2nhd8vwl2x6s6vihfb3rhmrpmw8c4fn-fx-plain-1.0.drv", Kind: Check},
+		{Drv: "z9q8palm48lp3n28fy0ciy2hxnwnisgk-fx-structured-local-1.0.drv", Kind: Local},
+	}
+	fixtures, err := filepath.Glob("../../testdata/derivation-show/*.json")
+	if err != nil || len(fixtures) != 5 {
+		t.Fatalf("fixtures = %v (%v), want 5", fixtures, err)
+	}
+	var first []Row
+	for _, f := range fixtures {
+		t.Run(filepath.Base(f), func(t *testing.T) {
+			data, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			derivs, err := Parse(data)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			rows := Classify(derivs)
+			if len(rows) != 10 {
+				t.Fatalf("got %d rows, want 10", len(rows))
+			}
+			if first == nil {
+				first = rows
+			}
+			if !reflect.DeepEqual(rows, first) {
+				t.Errorf("rows differ from %s:\n got:  %+v\n want: %+v", filepath.Base(fixtures[0]), rows, first)
+			}
+			byDrv := map[string]Row{}
+			for _, r := range rows {
+				byDrv[r.Drv] = r
+			}
+			for _, w := range want {
+				got, ok := byDrv[w.Drv]
+				if !ok {
+					t.Errorf("no row for %s", w.Drv)
+					continue
+				}
+				if got.Kind != w.Kind || got.Trivial != w.Trivial || got.System != "x86_64-linux" || (w.Out != "" && got.Out != w.Out) {
+					t.Errorf("got %+v, want %+v", got, w)
+				}
+			}
+		})
+	}
+}
+
+func TestParse_RefusesNewerSchema(t *testing.T) {
+	for _, doc := range []string{
+		`{"version":5,"derivations":{"h1-foo.drv":{"outputs":{"out":{"path":"h1-foo"}}}}}`,
+		`{"derivations":{"h1-foo.drv":{"version":5,"outputs":{"out":{"path":"h1-foo"}}}}}`,
+		`{"h1-foo.drv":{"version":5,"outputs":{"out":{"path":"h1-foo"}}}}`,
+	} {
+		if _, err := Parse([]byte(doc)); err == nil || !strings.Contains(err.Error(), "schema v5 is newer") {
+			t.Errorf("Parse(%s): err = %v, want a newer-schema error", doc, err)
+		}
 	}
 }
 

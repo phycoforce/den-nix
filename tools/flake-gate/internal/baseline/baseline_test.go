@@ -83,12 +83,15 @@ func TestMerge_AddedIsRelativeToOldRawFile(t *testing.T) {
 }
 
 func TestHeader_ExactText(t *testing.T) {
-	h := Header("2026-10-03", "abc123def456")
+	h := Header("2026-10-03", "abc123def456", "task gate-baseline")
 	if len(h) != 11 {
 		t.Fatalf("got %d header lines, want 11 (the baseline file's exact comment block)", len(h))
 	}
 	if h[0] != "# Measured expected-local set: pnames no PUBLIC substituter serves at a" {
 		t.Fatalf("h[0] = %q", h[0])
+	}
+	if h[4] != "# prints them). Regenerate with: task gate-baseline" {
+		t.Fatalf("h[4] = %q", h[4])
 	}
 	last := h[len(h)-1]
 	if last != "# Last measured 2026-10-03 against abc123def456." {

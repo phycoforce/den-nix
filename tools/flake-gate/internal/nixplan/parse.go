@@ -40,10 +40,12 @@ var (
 
 	// NetErrorRe matches a transport failure,
 	// not a judgment about this lock - checked only when nix exited non-zero.
-	NetErrorRe = regexp.MustCompile(`^[[:space:]]*error: unable to download '[^']+': (HTTP error (5[0-9]{2}|408|429)|[A-Z][^(]*\([0-9]+\))|API rate limit exceeded`)
+	// nix <= 2.35 wraps a failed tarball input; Lix spells out the curl code.
+	NetErrorRe = regexp.MustCompile(`^[[:space:]]*(● )?error: (Failed to open archive \(Source threw exception: error: )?unable to download '[^']+': (HTTP error (5[0-9]{2}|408|429)|[A-Z].*\((curl error code=)?[0-9]+\))|API rate limit exceeded`)
 
 	re5xxEvidence   = regexp.MustCompile(`unable to download '(https?://[^/']+)[^']*': HTTP error ([0-9]{3})`)
-	reDaemonDied    = regexp.MustCompile(`Nix daemon disconnected unexpectedly`)
+	reDaemonDied    = regexp.MustCompile(`Nix daemon disconnected unexpectedly|error: (async stream ended|stream ended unexpectedly)`)
+	reIgnoredSubs   = regexp.MustCompile(`ignoring untrusted flake configuration setting '(extra-)?(substituters|binary-caches)'`)
 	reCacheInfoDown = regexp.MustCompile(`unable to download '.*nix-cache-info'|API rate limit exceeded`)
 )
 
@@ -169,6 +171,12 @@ func CheckDegradedNetwork(planText string, nixRC int) NetworkCheckResult {
 		return NetworkCheckResult{CannotJudge: true, Reason: "a substituter or the GitHub API was unreachable while nix planned", Evidence: uniqHead(matchingLines(planText, reCacheInfoDown), 5)}
 	}
 	return NetworkCheckResult{}
+}
+
+// IgnoredFlakeSubstituters reports whether nix refused the caches the flake
+// itself names. nix.conf may still list the same ones.
+func IgnoredFlakeSubstituters(planText string) bool {
+	return reIgnoredSubs.MatchString(planText)
 }
 
 // fiveXXEvidence collapses repeated 5xx lines per host, with a count each.

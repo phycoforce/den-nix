@@ -90,17 +90,6 @@
         }
       ];
 
-      # Per-configuration artifacts: no cache can ever serve them and they
-      # cost nothing to build, so they are dropped without consulting the
-      # baseline. Keep the patterns structural - a real package must never
-      # match.
-      configArtifactRegex = "^(unit-.+[.](service|timer|socket|target|mount|automount|slice|path|scope)|initrd-|system-path$|home-manager-path$|home-manager-files$|home-manager-generation$|nixos-system-|etc$|etc-|graphics-drivers$|system-generators$|user-generators$|X-Restart-Triggers|options[.]json$|home-configuration-reference-manpage$|.+[.]conf$|sddm-wrapped$|security-wrapper($|-)|pam[.]d$|hm-modules-messages$|jack-libs$)";
-
-      # Kernel-module closures: host-specific, matched on the FULL store name
-      # because the pname version-strip would collapse them onto the
-      # kernel's own pname and fire the BLOCK list above.
-      kmodClosureRegex = "^linux-.+-modules(-shrunk)?$";
-
       # Derived from the flake nixConfig, cache.nixos.org first; order matters
       # (first 200 wins). An unreachable one makes "no one serves X"
       # unknowable, so the gate exits 2 instead of guessing.
@@ -110,6 +99,8 @@
         toplevel = ".#nixosConfigurations.temperantia.config.system.build.toplevel";
         baseline = "scripts/plan-gate-baseline.txt";
         inherit substituters;
+        # This flake's own nixConfig names every extra substituter above.
+        acceptFlakeConfig = true;
         # This repo's own CI cache: excluded while measuring the baseline
         # (it only proves what a PAST run pushed), authoritative everywhere
         # else.
@@ -126,7 +117,12 @@
           jobset = "nixos/unstable";
           maxLookups = 10;
         };
-        inherit configArtifactRegex kmodClosureRegex block;
+        inherit block;
+        commands = {
+          checkTip = "mise run check-tip";
+          writeBaseline = "mise run gate-baseline";
+          hydraCheck = "mise run hydra-check";
+        };
       };
 
       policyFile = pkgs.writeText "flake-gate-policy.json" (builtins.toJSON policy);
@@ -142,7 +138,10 @@
         postInstall = ''
           wrapProgram $out/bin/flake-gate --set-default FLAKE_GATE_POLICY ${policyFile}
         '';
-        meta.mainProgram = "flake-gate";
+        meta = {
+          license = pkgs.lib.licenses.mit;
+          mainProgram = "flake-gate";
+        };
       };
     in
     {
