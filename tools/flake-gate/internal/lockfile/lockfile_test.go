@@ -1,8 +1,11 @@
 package lockfile
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -81,5 +84,41 @@ func TestRootNixpkgsAgeDays_MalformedLockIsBestEffort(t *testing.T) {
 	os.WriteFile(p, []byte("{not json"), 0o644)
 	if _, ok := RootNixpkgsAgeDays(p); ok {
 		t.Fatalf("expected ok=false for malformed JSON")
+	}
+}
+
+const twoNixpkgs = `{"root":"root","nodes":{
+	"root":{"inputs":{"kernel":"kernel","nixpkgs":"nixpkgs_2","same":["nixpkgs"],"src":"src"}},
+	"kernel":{"inputs":{"nixpkgs":"nixpkgs"},"locked":{"rev":"k1"}},
+	"nixpkgs":{"locked":{"rev":"inner1"}},
+	"nixpkgs_2":{"locked":{"rev":"n1"}},
+	"src":{"locked":{"narHash":"sha256-s1"}}}}`
+
+func TestPins(t *testing.T) {
+	pins, err := Pins([]byte(twoNixpkgs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"kernel": "k1", "nixpkgs": "n1", "src": "sha256-s1"} // "same" only follows
+	if !maps.Equal(pins, want) {
+		t.Fatalf("pins = %v, want %v", pins, want)
+	}
+	if _, err := Pins([]byte("{")); err == nil {
+		t.Fatal("want an error for a malformed lock")
+	}
+}
+
+func TestDiff(t *testing.T) {
+	after := strings.NewReplacer(`"n1"`, `"n2"`, `"inner1"`, `"inner2"`, `"src":{"locked":{"narHash":"sha256-s1"}}`, `"extra":{"locked":{"rev":"e1"}}`).Replace(twoNixpkgs)
+	got, err := Diff([]byte(twoNixpkgs), []byte(after))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"-nixpkgs n1", "+nixpkgs n2", "-src sha256-s1", "+~extra e1", "-~nixpkgs inner1", "+~nixpkgs inner2"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if same, err := Diff([]byte(twoNixpkgs), []byte(twoNixpkgs)); err != nil || len(same) != 0 {
+		t.Fatalf("got %q, %v for identical locks", same, err)
 	}
 }

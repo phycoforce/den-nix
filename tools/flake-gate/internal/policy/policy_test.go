@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -257,6 +258,20 @@ func TestSortedPnames_DedupesAndSorts(t *testing.T) {
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+}
+
+func TestCompile_Update(t *testing.T) {
+	base := Policy{Toplevel: ".#x", Substituters: []string{"https://a"}}
+	c, err := base.Compile()
+	if err != nil || c.Update.CommitSubject == "" {
+		t.Fatalf("subject %q, err %v, want a default", c.Update.CommitSubject, err)
+	}
+	for _, bad := range []Check{{Name: "x"}, {Run: "x"}} {
+		base.Update.Checks = []Check{{Name: "ok", Run: "true"}, bad}
+		if _, err := base.Compile(); err == nil || !strings.Contains(err.Error(), "update.checks[1]") {
+			t.Errorf("%+v: err = %v, want it to name the bad check", bad, err)
 		}
 	}
 }

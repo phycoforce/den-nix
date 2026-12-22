@@ -87,6 +87,21 @@ jobs:
           read -ra reqs <<<"${REQUESTED_INPUTS:-}"
           ./scripts/flake-update.sh --ci "${reqs[@]}"
 
+      # Before the build: once the closure is realized the gate has nothing left
+      # to judge. It works in its own checkout and can never fail this job.
+      - name: Trial the Go updater
+        if: ${{ !cancelled() && steps.update.outcome != 'skipped' }}
+        continue-on-error: true
+        timeout-minutes: 60
+        env:
+          REQUESTED_INPUTS: ${{ inputs.only }}
+          BASH_CHANGED: ${{ steps.update.outputs.changed }}
+          BASH_HELD: ${{ steps.update.outputs.held }}
+        run: |
+          set -euo pipefail
+          read -ra reqs <<<"${REQUESTED_INPUTS:-}"
+          ./scripts/flake-update-trial.sh "${reqs[@]}"
+
       - name: Build host toplevel
         id: build
         if: steps.update.outputs.changed == 'true'
