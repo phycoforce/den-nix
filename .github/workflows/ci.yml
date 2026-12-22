@@ -85,7 +85,7 @@ jobs:
         run: nix flake check --accept-flake-config
       # Ordinary PRs only: elsewhere the real `build` job subsumes this.
       - name: Dry-run host build
-        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/')
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'renovate/')
         run: nix build .#nixosConfigurations.temperantia.config.system.build.toplevel --dry-run --accept-flake-config
 
   build:
@@ -98,7 +98,7 @@ jobs:
     if: >-
       github.event_name == 'push' ||
       github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'dependabot/'))
+      (github.event_name == 'pull_request' && startsWith(github.head_ref, 'renovate/'))
     steps:
       - name: Free disk space
         uses: jlumbroso/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
@@ -133,7 +133,8 @@ jobs:
         uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
           name: phycoforce
-          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          # Renovate PRs would get the secret, and run actions nobody reviewed yet.
+          authToken: ${{ github.ref == 'refs/heads/main' && secrets.CACHIX_AUTH_TOKEN || '' }}
           skipPush: ${{ github.ref != 'refs/heads/main' }}
       # No magic-nix-cache: multi-GB closure vs a 10GB-capped Actions cache
       # that rate-limits on a build this size; the substituters serve it.
