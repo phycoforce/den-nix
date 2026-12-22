@@ -14,6 +14,7 @@ upstream_ref = "nixos-unstable"
 # substituter narinfo probes, never by hand-maintained package lists, and
 # exits 2 rather than blaming upstream when the network is degraded.
 gate = "nix {{vars.nix_flags}} run .#flake-gate -- gate"
+updater = "nix {{vars.nix_flags}} run .#flake-gate -- update"
 
 [task_config]
 shell = "bash -euo pipefail -c"
@@ -129,7 +130,7 @@ usage = 'arg "[inputs]" var=#true help="inputs to bump (default: all)"'
 depends = ["sync"]
 run = '''
 eval "args=(${usage_inputs:-})"
-./scripts/flake-update.sh "${args[@]}"
+{{vars.updater}} -- "${args[@]}"
 '''
 
 [tasks.update-build]
@@ -138,7 +139,7 @@ usage = 'arg "[inputs]" var=#true help="inputs to bump (default: all)"'
 depends = ["sync"]
 run = '''
 eval "args=(${usage_inputs:-})"
-./scripts/flake-update.sh --build "${args[@]}"
+{{vars.updater}} --build -- "${args[@]}"
 '''
 
 [tasks.pin-nixpkgs]

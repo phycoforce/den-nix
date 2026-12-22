@@ -1,4 +1,4 @@
-# flake-gate: the lock gate run by mise tasks and flake-update.sh. Repo rules
+# flake-gate: the lock gate and updater run by mise tasks and CI. Repo rules
 # live here; the engine (tools/flake-gate) only reads the rendered policy JSON.
 { config, ... }:
 {
