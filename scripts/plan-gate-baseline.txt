@@ -12,7 +12,6 @@
 1password
 1password-cli
 claude-code
-gamescope
 glibc-locales
 nvidia-open
 nvidia-persistenced
