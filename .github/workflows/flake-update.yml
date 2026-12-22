@@ -46,6 +46,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          # Branch tip, not the event SHA: a re-run must not bump from a stale base.
+          ref: ${{ github.ref }}
           persist-credentials: false
           fetch-depth: 0
 
