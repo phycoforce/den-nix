@@ -156,6 +156,7 @@ func executeGate(ctx context.Context, opts executeOptions) (int, gate.Result) {
 
 	stderrText, rc, err := nixexec.DryRunPlan(ctx, nixexec.DryRunOptions{
 		Dir: opts.Repo, Toplevel: opts.Policy.Toplevel, Store: store,
+		AcceptFlakeConfig:    opts.Policy.AcceptFlakeConfig,
 		SubstitutersOverride: subOverride, ExtraArgs: opts.ExtraArgs,
 	})
 	if err != nil {
@@ -188,11 +189,13 @@ func executeGate(ctx context.Context, opts executeOptions) (int, gate.Result) {
 		LoadDerivations: func(drvs []string) ([][]byte, error) {
 			return nixexec.DerivationShow(ctx, opts.Repo, store, drvs, 300)
 		},
-		Baseline: baseline.Load(baselineText), Policy: pol,
+		NixSubstituters: func() []string { return nixexec.Substituters(ctx, opts.Repo) },
+		Baseline:        baseline.Load(baselineText), Policy: pol,
 		NixpkgsAgeDays: agePtr, WriteBaseline: opts.WriteBaseline,
 	}
 	result := gate.Run(ctx, &probe.Client{}, &hydra.Client{
 		BaseURL: opts.Policy.Hydra.URL, Jobset: opts.Policy.Hydra.Jobset, MaxLookups: opts.Policy.Hydra.MaxLookups,
+		CheckCommand: opts.Policy.Commands.HydraCheck,
 	}, in)
 
 	for _, l := range result.Stderr {
@@ -206,7 +209,7 @@ func executeGate(ctx context.Context, opts executeOptions) (int, gate.Result) {
 	// An empty plan measured nothing, so nothing is written.
 	if opts.WriteBaseline && result.Summary != "" && plan.HeaderCount > 0 {
 		rev, _ := lockfile.RootNixpkgsRev12(lockPath)
-		if err := writeBaselineFile(baselinePath, baselineText, result.MeasuredUnserved, opts.Policy.Block, rev); err != nil {
+		if err := writeBaselineFile(baselinePath, baselineText, result.MeasuredUnserved, opts.Policy, rev); err != nil {
 			fmt.Fprintln(os.Stderr, "flake-gate: writing baseline:", err)
 		}
 	}
@@ -237,10 +240,10 @@ func cleanupCold(workdir string) {
 
 // writeBaselineFile merges and writes the baseline file, then prints the
 // "written"/"newly tolerated" lines (plain stdout, not stderr).
-func writeBaselineFile(path, existingText string, measured []string, block []policy.BlockEntry, rev string) error {
-	isBlocked := func(p string) bool { return policy.MatchBlock(block, p) != "" }
+func writeBaselineFile(path, existingText string, measured []string, pol policy.Compiled, rev string) error {
+	isBlocked := func(p string) bool { return policy.MatchBlock(pol.Block, p) != "" }
 	kept, added := baseline.Merge(existingText, measured, isBlocked)
-	text := baseline.Render(baseline.Header(time.Now().UTC().Format("2006-01-02"), rev), kept)
+	text := baseline.Render(baseline.Header(time.Now().UTC().Format("2006-01-02"), rev, pol.Commands.WriteBaseline), kept)
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		return err
 	}
@@ -255,6 +258,8 @@ type jsonResult struct {
 	Verdict       string          `json:"verdict"`
 	ExitCode      int             `json:"exitCode"`
 	Reason        string          `json:"reason"`
+	Permanent     bool            `json:"permanent"` // a cannot-judge no re-run will clear
+	Eval          *jsonEval       `json:"eval"`      // null unless evaluation failed
 	Counts        jsonCounts      `json:"counts"`
 	Violations    []jsonViolation `json:"violations"`
 	I686OverCap   bool            `json:"i686OverCap"`
@@ -262,6 +267,13 @@ type jsonResult struct {
 	I686Tolerated []string        `json:"i686Tolerated"`
 	Tolerated     []string        `json:"tolerated"`
 	Health        []jsonHealth    `json:"health"`
+}
+
+type jsonEval struct {
+	Class  string `json:"class"`
+	Detail string `json:"detail"`
+	Option string `json:"option"`
+	Next   string `json:"next"`
 }
 
 type jsonCounts struct {
@@ -307,7 +319,7 @@ func verdictString(v gate.Verdict) string {
 
 func writeJSONResult(path string, exitCode int, result gate.Result) error {
 	out := jsonResult{
-		Verdict: verdictString(result.Verdict), ExitCode: exitCode, Reason: result.Reason,
+		Verdict: verdictString(result.Verdict), ExitCode: exitCode, Reason: result.Reason, Permanent: result.Permanent,
 		Counts: jsonCounts{
 			Fetched: result.Counts.Fetched, Build: result.Counts.Build, LocalPolicy: result.Counts.LocalPolicy,
 			FOD: result.Counts.FOD, Served: result.Counts.Served, ConfigArtifacts: result.Counts.ConfigArtifacts,
@@ -322,6 +334,9 @@ func writeJSONResult(path string, exitCode int, result gate.Result) error {
 		I686Tolerated: nonNil(result.I686Names),
 		Tolerated:     nonNil(result.Tolerated),
 		Health:        []jsonHealth{},
+	}
+	if e := result.Eval; e != nil {
+		out.Eval = &jsonEval{Class: e.Class, Detail: e.Detail, Option: e.Option, Next: e.Next}
 	}
 	for _, v := range result.Violations {
 		out.Violations = append(out.Violations, jsonViolation{

@@ -16,14 +16,14 @@ func TestClassifyEvalFailure(t *testing.T) {
 		{
 			name: "broken via consumer",
 			plan: "error:\n" +
-				"       … while evaluating the option `home-manager.users.aaron.home.packages':\n\n" +
+				"       … while evaluating the option `home-manager.users.demo.home.packages':\n\n" +
 				"       … from call site\n" +
 				"         at «github:nixos/nixpkgs/0000»/pkgs/by-name/ba/bar/package.nix:10:3:\n\n" +
 				"       error: Refusing to evaluate package 'foo-1.2.3' in " + fakeSrc + "pkgs/by-name/fo/foo/package.nix:40 because it has problems:\n" +
 				"       - broken: This package is broken.\n" +
 				"       See also https://nixos.org/manual/nixpkgs/unstable#sec-problems\n",
 			class: "broken", detail: "foo-1.2.3 has problems: - broken: This package is broken., via bar",
-			option: "home-manager.users.aaron.home.packages", nextHasPrefix: "hold - self-heals",
+			option: "home-manager.users.demo.home.packages", nextHasPrefix: "hold - self-heals",
 		},
 		{
 			name: "insecure, no consumer frame",
@@ -76,12 +76,12 @@ func TestClassifyEvalFailure(t *testing.T) {
 		{
 			name: "missing attribute never reports a via",
 			plan: "error:\n" +
-				"       … while evaluating the option `home-manager.users.aaron.home.packages':\n\n" +
+				"       … while evaluating the option `home-manager.users.demo.home.packages':\n\n" +
 				"         at «github:nixos/nixpkgs/0000»/pkgs/by-name/ba/bar/package.nix:3:1:\n\n" +
 				"       error: attribute 'faugus-launcher' missing\n" +
 				"       at " + fakeSrc + "modules/gaming.nix:83:11:\n",
 			class: "other", detail: "attribute 'faugus-launcher' missing",
-			option: "home-manager.users.aaron.home.packages", nextHasPrefix: "read the trace above",
+			option: "home-manager.users.demo.home.packages", nextHasPrefix: "read the trace above",
 		},
 		{
 			name:  "no error line",
@@ -110,7 +110,7 @@ func TestClassifyEvalFailure_RealUnfreeTrace(t *testing.T) {
 	}
 	c := ClassifyEvalFailure(string(data))
 	if c.Class != "unfree" || c.Detail != "lsfg-vk-2.0.0 has an unfree license (‘cc-by-nc-nd-40’), via faugus-launcher" ||
-		c.Option != "home-manager.users.aaron.home.activation.installPackages.data" {
+		c.Option != "home-manager.users.demo.home.activation.installPackages.data" {
 		t.Fatalf("got %+v", c)
 	}
 }

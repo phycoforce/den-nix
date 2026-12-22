@@ -157,6 +157,43 @@ func TestCheckDegradedNetwork_GenericTransportError(t *testing.T) {
 	}
 }
 
+// Captured root-error lines for an unreachable tarball input and a dropped
+// daemon connection. The 404s are the lock's fault and must stay so.
+func TestCheckDegradedNetwork_EveryNixWording(t *testing.T) {
+	const wrap = "       error: Failed to open archive (Source threw exception: error: unable to download 'http://h.example/a.tar.gz': "
+	const plain = "       error: unable to download 'http://h.example/a.tar.gz': "
+	outage := map[string]string{
+		"nix 2.35 refused": wrap + "Could not connect to server (7) Failed to connect to h.example:80 after 0 ms: Could not connect to server)",
+		"nix 2.35 dns":     wrap + "Could not resolve hostname (6) Could not resolve host: h.example)",
+		"nix 2.35 502":     wrap + "HTTP error 502)",
+		"nix 2.36 refused": plain + "Could not connect to server (7) Failed to connect to h.example:80 after 0 ms: Could not connect to server",
+		"nix 2.36 502":     plain + "HTTP error 502",
+		"lix refused":      plain + "Failed to connect to h.example:80 after 0 ms: Could not connect to server (curl error code=7)",
+		"lix dns":          plain + "Could not resolve host: h.example (curl error code=6)",
+		"lix 502":          plain + "HTTP error 502 (Bad Gateway)",
+		"lix fetchTarball": "● error: unable to download 'http://h.example/a.tar.gz': HTTP error 502 (Bad Gateway)",
+		"lix http2 reset":  plain + "HTTP/2 stream 1 reset by server (error 0x2 INTERNAL_ERROR) (curl error code=92)",
+		"nix empty reply":  plain + "Server returned nothing (no headers, no data) (52) Empty reply from server",
+		"nix daemon":       "error: Nix daemon disconnected unexpectedly (maybe it crashed?)",
+		"lix 2.96 daemon":  "       error: error reading daemon response: error: stream ended unexpectedly",
+		"lix daemon eval":  "error: async stream ended",
+	}
+	for name, line := range outage {
+		if r := CheckDegradedNetwork("error:\n"+line+"\n", 1); !r.CannotJudge {
+			t.Errorf("%s: want CannotJudge, got %+v", name, r)
+		}
+	}
+	for name, line := range map[string]string{
+		"nix 2.35": wrap + "HTTP error 404)",
+		"nix 2.36": plain + "HTTP error 404",
+		"lix":      plain + "HTTP error 404 (Not Found)",
+	} {
+		if r := CheckDegradedNetwork("error:\n"+line+"\n", 1); r.CannotJudge {
+			t.Errorf("%s 404: a missing input is not an outage, got %+v", name, r)
+		}
+	}
+}
+
 func TestCheckDegradedNetwork_RateLimit(t *testing.T) {
 	plan := "error: API rate limit exceeded for installation ID 12345.\n"
 	if r := CheckDegradedNetwork(plan, 1); !r.CannotJudge {

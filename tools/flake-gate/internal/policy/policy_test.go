@@ -7,17 +7,9 @@ import (
 	"testing"
 )
 
-// realConfigArtifactRegex and realKmodClosureRegex are the repo policy's
-// exact configArtifactRegex / kmodClosureRegex (modules/flake-gate.nix),
-// transcribed for tests that need a realistic Compiled policy.
-const (
-	realConfigArtifactRegex = `^(unit-.+[.](service|timer|socket|target|mount|automount|slice|path|scope)|initrd-|system-path$|home-manager-path$|home-manager-files$|home-manager-generation$|nixos-system-|etc$|etc-|graphics-drivers$|system-generators$|user-generators$|X-Restart-Triggers|options[.]json$|home-configuration-reference-manpage$|.+[.]conf$|sddm-wrapped$|security-wrapper($|-)|pam[.]d$|hm-modules-messages$|jack-libs$)`
-	realKmodClosureRegex    = `^linux-.+-modules(-shrunk)?$`
-)
-
 var realBlock = []BlockEntry{
-	{Prefix: "linux-cachyos", Hint: "attic.xuyh0120.win/lantian"},
-	{Prefix: "nvidia-x11", Hint: "attic.xuyh0120.win/lantian or phycoforce.cachix.org"},
+	{Prefix: "linux-cachyos", Hint: "kernel-cache.example"},
+	{Prefix: "nvidia-x11", Hint: "kernel-cache.example or own.example"},
 	{Prefix: "mesa", Hint: "cache.nixos.org"},
 	{Prefix: "niri", Hint: "cache.nixos.org"},
 }
@@ -25,9 +17,8 @@ var realBlock = []BlockEntry{
 func mustCompile(t *testing.T) Compiled {
 	t.Helper()
 	p := Policy{
-		Toplevel: ".#x", Substituters: []string{"https://cache.nixos.org"},
-		ConfigArtifactRegex: realConfigArtifactRegex, KmodClosureRegex: realKmodClosureRegex, Block: realBlock,
-	}.defaulted()
+		Toplevel: ".#x", Substituters: []string{"https://cache.nixos.org"}, Block: realBlock,
+	}
 	c, err := p.Compile()
 	if err != nil {
 		t.Fatalf("compile: %v", err)
@@ -37,10 +28,10 @@ func mustCompile(t *testing.T) Compiled {
 
 func TestPnameOf(t *testing.T) {
 	cases := map[string]string{
-		"h1-firefox-unwrapped-130.0.1":       "firefox-unwrapped",
-		"h1-niri-25.08":                      "niri",
-		"h1-mesa":                            "mesa",
-		"h1-unit-home-manager-aaron.service": "unit-home-manager-aaron.service",
+		"h1-firefox-unwrapped-130.0.1":      "firefox-unwrapped",
+		"h1-niri-25.08":                     "niri",
+		"h1-mesa":                           "mesa",
+		"h1-unit-home-manager-demo.service": "unit-home-manager-demo.service",
 	}
 	for in, want := range cases {
 		if got := PnameOf(in); got != want {
@@ -72,6 +63,11 @@ func TestKmodClosureRE_DoesNotMatchKernelItself(t *testing.T) {
 	if c.KmodClosureRE.MatchString("linux-cachyos-6.1.2") {
 		t.Fatalf("KmodClosureRE must not match the kernel derivation itself, only its modules closure")
 	}
+	for _, name := range []string{"linux-6.1-modules-extra", "foo-linux-6.1-modules"} {
+		if c.KmodClosureRE.MatchString(name) {
+			t.Errorf("KmodClosureRE matched %q", name)
+		}
+	}
 }
 
 func TestMatchBlock(t *testing.T) {
@@ -98,14 +94,18 @@ func TestConfigArtifactRE(t *testing.T) {
 	c := mustCompile(t)
 	matches := []string{
 		"etc", "options.json", "home-configuration-reference-manpage",
-		"home-manager-path", "unit-home-manager-aaron.service", "nixos-system-temperantia-26.11",
+		"home-manager-path", "unit-home-manager-demo.service", "nixos-system-host-26.11",
 	}
 	for _, m := range matches {
 		if !c.ConfigArtifactRE.MatchString(m) {
 			t.Errorf("ConfigArtifactRE did not match %q, want match", m)
 		}
 	}
-	nonMatches := []string{"firefox-unwrapped", "niri", "linux-cachyos"}
+	nonMatches := []string{
+		"firefox-unwrapped", "niri", "linux-cachyos",
+		// One per anchor.
+		"iana-etc", "make-initrd-ng", "etcd", "lazy-options.json", "dconf", "security-wrappers", "foo-system-path",
+	}
 	for _, m := range nonMatches {
 		if c.ConfigArtifactRE.MatchString(m) {
 			t.Errorf("ConfigArtifactRE matched %q, want no match (a real package must never match)", m)
@@ -132,17 +132,13 @@ func TestLoad_MissingRequiredField(t *testing.T) {
 	data, _ := json.Marshal(map[string]any{"substituters": []string{"https://cache.nixos.org"}})
 	os.WriteFile(p, data, 0o644)
 	if _, err := Load(p); err == nil {
-		t.Fatalf("expected an error for a policy missing \"toplevel\"/regexes")
+		t.Fatalf("expected an error for a policy missing \"toplevel\"")
 	}
 }
 
 func TestLoad_AppliesDefaults(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "policy.json")
-	data, _ := json.Marshal(Policy{
-		Toplevel: ".#x", Substituters: []string{"https://cache.nixos.org"},
-		ConfigArtifactRegex: realConfigArtifactRegex, KmodClosureRegex: realKmodClosureRegex,
-	})
-	os.WriteFile(p, data, 0o644)
+	os.WriteFile(p, []byte(`{"toplevel":".#x","substituters":["https://cache.nixos.org"]}`), 0o644)
 	c, err := Load(p)
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -153,8 +149,42 @@ func TestLoad_AppliesDefaults(t *testing.T) {
 	if c.Hydra.URL != "https://hydra.nixos.org" || c.Hydra.Jobset != "nixos/unstable" || c.Hydra.MaxLookups != 10 {
 		t.Fatalf("hydra defaults not applied: %+v", c.Hydra)
 	}
-	if c.Baseline != "scripts/plan-gate-baseline.txt" {
+	if c.Baseline != "flake-gate-baseline.txt" {
 		t.Fatalf("baseline default not applied: %q", c.Baseline)
+	}
+	if !c.ConfigArtifactRE.MatchString("etc") || !c.KmodClosureRE.MatchString("linux-6.18.68-modules-shrunk") {
+		t.Fatalf("artifact pattern defaults not applied")
+	}
+	if c.Commands.CheckTip == "" || c.Commands.WriteBaseline == "" || c.Commands.HydraCheck == "" {
+		t.Fatalf("command defaults not applied: %+v", c.Commands)
+	}
+	if c.AcceptFlakeConfig {
+		t.Fatalf("acceptFlakeConfig must stay opt-in")
+	}
+}
+
+func TestLoad_PolicyOverridesDefaults(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "policy.json")
+	os.WriteFile(p, []byte(`{"toplevel":".#x","substituters":["https://cache.nixos.org"],
+		"acceptFlakeConfig":true,"configArtifactRegex":"^only-this$","kmodClosureRegex":"^only-that$",
+		"commands":{"hydraCheck":"just hydra"}}`), 0o644)
+	c, err := Load(p)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !c.AcceptFlakeConfig || c.ConfigArtifactRE.MatchString("etc") || c.KmodClosureRE.MatchString("linux-6.18.68-modules") {
+		t.Fatalf("policy values not honoured: %+v", c.Policy)
+	}
+	if c.Commands.HydraCheck != "just hydra" || c.Commands.CheckTip == "" {
+		t.Fatalf("commands must default one by one: %+v", c.Commands)
+	}
+}
+
+func TestLoad_BadRegex(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "policy.json")
+	os.WriteFile(p, []byte(`{"toplevel":".#x","substituters":["https://cache.nixos.org"],"kmodClosureRegex":"("}`), 0o644)
+	if _, err := Load(p); err == nil {
+		t.Fatalf("expected an error for an invalid regex")
 	}
 }
 

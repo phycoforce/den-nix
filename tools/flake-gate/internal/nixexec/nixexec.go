@@ -6,16 +6,22 @@ package nixexec
 import (
 	"bytes"
 	"context"
+	"os"
 	"os/exec"
+	"strings"
 )
 
 // DryRunOptions builds this exact argv shape:
-// <toplevel> --dry-run --accept-flake-config --log-format raw
+// <toplevel> --dry-run [--accept-flake-config] --log-format raw
 // --no-write-lock-file [--store X] [--option accept-flake-config false
 // --option substituters "<space-joined>"] [extra args], stdin=/dev/null.
 type DryRunOptions struct {
 	Dir      string
 	Toplevel string
+	// AcceptFlakeConfig trusts the flake's own nixConfig, substituters and
+	// keys included. When false, nix.conf and the trust nix saved for this
+	// user (trusted-settings.json) still apply.
+	AcceptFlakeConfig bool
 	// Store, if set, is passed as --store (--cold's throwaway store, or
 	// $PLAN_GATE_STORE).
 	Store string
@@ -35,21 +41,10 @@ type DryRunOptions struct {
 // --write-baseline mode, where nix would otherwise prompt y/N on a tty for
 // nixConfig settings and a stray newline could re-admit an excluded cache.
 func DryRunPlan(ctx context.Context, opts DryRunOptions) (stderr string, exitCode int, err error) {
-	args := []string{
-		"build", opts.Toplevel, "--dry-run", "--accept-flake-config",
-		"--log-format", "raw", "--no-write-lock-file",
-	}
-	if opts.Store != "" {
-		args = append(args, "--store", opts.Store)
-	}
-	if len(opts.SubstitutersOverride) > 0 {
-		args = append(args, "--option", "accept-flake-config", "false",
-			"--option", "substituters", joinSpace(opts.SubstitutersOverride))
-	}
-	args = append(args, opts.ExtraArgs...)
-
-	cmd := exec.CommandContext(ctx, "nix", args...)
+	cmd := exec.CommandContext(ctx, "nix", dryRunArgs(opts)...)
 	cmd.Dir = opts.Dir
+	// The plan is parsed, and Lix obeys FORCE_COLOR even into a pipe.
+	cmd.Env = append(os.Environ(), "NO_COLOR=1")
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
 	runErr := cmd.Run()
@@ -60,6 +55,34 @@ func DryRunPlan(ctx context.Context, opts DryRunOptions) (stderr string, exitCod
 		return errBuf.String(), exitErr.ExitCode(), nil
 	}
 	return errBuf.String(), -1, runErr
+}
+
+func dryRunArgs(opts DryRunOptions) []string {
+	args := []string{"build", opts.Toplevel, "--dry-run"}
+	if opts.AcceptFlakeConfig {
+		args = append(args, "--accept-flake-config")
+	}
+	args = append(args, "--log-format", "raw", "--no-write-lock-file")
+	if opts.Store != "" {
+		args = append(args, "--store", opts.Store)
+	}
+	if len(opts.SubstitutersOverride) > 0 {
+		args = append(args, "--option", "accept-flake-config", "false",
+			"--option", "substituters", strings.Join(opts.SubstitutersOverride, " "))
+	}
+	return append(args, opts.ExtraArgs...)
+}
+
+// Substituters returns the substituters nix uses on its own, without any a
+// flake asks for. nil when nix does not say.
+func Substituters(ctx context.Context, dir string) []string {
+	cmd := exec.CommandContext(ctx, "nix", "config", "show", "substituters")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		return nil
+	}
+	return strings.Fields(string(out))
 }
 
 // DerivationShow runs `nix derivation show` over a batch of drv paths,
@@ -89,15 +112,4 @@ func DerivationShow(ctx context.Context, dir, store string, drvPaths []string, b
 		docs = append(docs, out)
 	}
 	return docs, nil
-}
-
-func joinSpace(ss []string) string {
-	out := ""
-	for i, s := range ss {
-		if i > 0 {
-			out += " "
-		}
-		out += s
-	}
-	return out
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"strings"
 	"sync"
 	"testing"
@@ -17,19 +18,11 @@ import (
 	"github.com/phycoforce/den-nix/tools/flake-gate/internal/probe"
 )
 
-// realConfigArtifactRegex/realKmodClosureRegex/realBlock are the repo
-// policy's exact patterns (modules/flake-gate.nix), transcribed for a
-// realistic test policy.
-const (
-	realConfigArtifactRegex = `^(unit-.+[.](service|timer|socket|target|mount|automount|slice|path|scope)|initrd-|system-path$|home-manager-path$|home-manager-files$|home-manager-generation$|nixos-system-|etc$|etc-|graphics-drivers$|system-generators$|user-generators$|X-Restart-Triggers|options[.]json$|home-configuration-reference-manpage$|.+[.]conf$|sddm-wrapped$|security-wrapper($|-)|pam[.]d$|hm-modules-messages$|jack-libs$)`
-	realKmodClosureRegex    = `^linux-.+-modules(-shrunk)?$`
-)
-
 var realBlock = []policy.BlockEntry{
-	{Prefix: "linux-cachyos", Hint: "attic.xuyh0120.win/lantian"},
-	{Prefix: "nvidia-x11", Hint: "attic.xuyh0120.win/lantian or phycoforce.cachix.org"},
+	{Prefix: "linux-cachyos", Hint: "kernel-cache.example"},
+	{Prefix: "nvidia-x11", Hint: "kernel-cache.example or own.example"},
 	{Prefix: "mesa", Hint: "cache.nixos.org"},
-	{Prefix: "niri", Hint: "cache.nixos.org (Hydra, not in 'tested'; probe: mise run hydra-check niri)"},
+	{Prefix: "niri", Hint: "cache.nixos.org (Hydra, not in 'tested'; probe: task hydra-check niri)"},
 }
 
 func testPolicy(t *testing.T, substituters []string, maxBuilds, maxI686 int) policy.Compiled {
@@ -43,8 +36,9 @@ func testPolicy(t *testing.T, substituters []string, maxBuilds, maxI686 int) pol
 	p := policy.Policy{
 		Toplevel: ".#x", Baseline: "baseline.txt", Substituters: substituters, OwnCache: "https://own.example",
 		MaxBuilds: maxBuilds, MaxI686: maxI686,
-		Hydra:               policy.HydraConfig{URL: "http://127.0.0.1:1", Jobset: "nixos/unstable", MaxLookups: 10},
-		ConfigArtifactRegex: realConfigArtifactRegex, KmodClosureRegex: realKmodClosureRegex, Block: realBlock,
+		Hydra:    policy.HydraConfig{URL: "http://127.0.0.1:1", Jobset: "nixos/unstable", MaxLookups: 10},
+		Block:    realBlock,
+		Commands: policy.Commands{CheckTip: "task check-tip", WriteBaseline: "task gate-baseline"},
 	}
 	c, err := p.Compile()
 	if err != nil {
@@ -182,7 +176,7 @@ func TestRun_EmptyPlanBothLinesGoToStdoutNotStderr(t *testing.T) {
 		t.Fatalf("Stderr = %v, want empty (both lines belong on stdout)", res.Stderr)
 	}
 	want := ">> plan-gate: plan is empty - closure already realized locally; nothing to prove.\n" +
-		"   (this is NOT substituter health; lock is 5d old - probe a candidate with: mise run check-tip)"
+		"   (this is NOT substituter health; lock is 5d old - probe a candidate with: task check-tip)"
 	if res.Summary != want {
 		t.Fatalf("Summary:\n got:  %q\n want: %q", res.Summary, want)
 	}
@@ -237,10 +231,13 @@ func TestRun_RealUnfreeEvalFailureNamesCause(t *testing.T) {
 	if res.Verdict != Violation || res.Reason != "evaluation failed: unfree" {
 		t.Fatalf("Verdict/Reason = %d/%q, want Violation/%q", res.Verdict, res.Reason, "evaluation failed: unfree")
 	}
+	if res.Eval == nil || res.Eval.Class != "unfree" || !strings.HasPrefix(res.Eval.Detail, "lsfg-vk-2.0.0 ") {
+		t.Fatalf("Eval = %+v, want the unfree cause", res.Eval)
+	}
 	want := []string{
 		"!! plan-gate: evaluation failed (see above).",
 		"   eval: unfree - lsfg-vk-2.0.0 has an unfree license (‘cc-by-nc-nd-40’), via faugus-launcher",
-		"   option: home-manager.users.aaron.home.activation.installPackages.data",
+		"   option: home-manager.users.demo.home.activation.installPackages.data",
 		`   next: needs a repo change - allowlist "lsfg-vk" as unfree (Hydra never builds it, so baseline it too), or drop the package that pulls it in. Never self-heals.`,
 	}
 	if got := res.Stderr[len(res.Stderr)-len(want):]; !equalStrings(got, want) {
@@ -327,7 +324,7 @@ func TestRun_DerivationLoadFailureIsCannotJudge(t *testing.T) {
 		PlanText: plan, NixRC: 0, Policy: testPolicy(t, nil, 2000, 25),
 		LoadDerivations: func([]string) ([][]byte, error) { return nil, errors.New("daemon gone") },
 	})
-	if res.Verdict != CannotJudge {
+	if res.Verdict != CannotJudge || res.Permanent {
 		t.Fatalf("Verdict = %d, want CannotJudge for a failed nix derivation show", res.Verdict)
 	}
 }
@@ -567,13 +564,82 @@ func TestRun_UnreachableSubstituterWithViolationIsCannotJudge(t *testing.T) {
 		PlanText: plan, NixRC: 0, DerivationShowDocs: [][]byte{docs},
 		Policy: testPolicy(t, []string{down.URL}, 2000, 25),
 	})
-	if res.Verdict != CannotJudge {
-		t.Fatalf("Verdict = %d, want CannotJudge (a violation when a substituter was down must be treated as a possible phantom): stderr=%v", res.Verdict, res.Stderr)
+	if res.Verdict != CannotJudge || res.Permanent {
+		t.Fatalf("Verdict = %d, Permanent = %v, want a retryable CannotJudge (a violation when a substituter was down must be treated as a possible phantom): stderr=%v", res.Verdict, res.Permanent, res.Stderr)
 	}
 	// The summary line prints UNCONDITIONALLY before this check - stdout
 	// must still carry the counts even though the run exits 2.
 	if !strings.Contains(res.Summary, "1 violations") {
 		t.Fatalf("Summary = %q, want the normal counts line even on this cannot-judge exit", res.Summary)
+	}
+}
+
+// nix's own words, then Lix's, then an old alias.
+var refusalWarnings = []string{
+	"warning: ignoring untrusted flake configuration setting 'extra-substituters'.\nPass '--accept-flake-config' to trust it\n",
+	"warning: ignoring untrusted flake configuration setting 'substituters', pass '--accept-flake-config' to trust it (may allow the flake to gain root, see the nix.conf manual page)\n",
+	"warning: ignoring untrusted flake configuration setting 'extra-binary-caches'.\n",
+}
+
+func TestRun_PolicyCacheNixWillNotUse(t *testing.T) {
+	plan := buildPlan("served-pkg-1.0", "tolerated-pkg-1.0")
+	keys := strings.Fields(plan[strings.Index(plan, "\n"):])
+	served, tolerated := hash32("outserved"), hash32("outtolerated")
+	docs := [][]byte{
+		[]byte(drvJSON(path.Base(keys[0]), "", "", "", served+"-served-pkg-1.0")),
+		[]byte(drvJSON(path.Base(keys[1]), "", "", "", tolerated+"-tolerated-pkg-1.0")),
+	}
+	cache := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, ".narinfo") && !strings.Contains(r.URL.Path, served) {
+			w.WriteHeader(404)
+		}
+	}))
+	defer cache.Close()
+	run := func(warning string, maxBuilds int, nixHas []string, writeBaseline bool) Result {
+		return Run(context.Background(), noopProbeClient(), stubHydraClient(), Input{
+			PlanText: warning + plan, DerivationShowDocs: docs, WriteBaseline: writeBaseline,
+			Baseline: baseline.Load("tolerated-pkg\n"), Policy: testPolicy(t, []string{cache.URL}, maxBuilds, 25),
+			NixSubstituters: func() []string { return nixHas },
+		})
+	}
+
+	for _, warning := range refusalWarnings {
+		for _, maxBuilds := range []int{2000, 1} {
+			res := run(warning, maxBuilds, []string{"https://cache.nixos.org/"}, false)
+			joined := strings.Join(res.Stderr, "\n")
+			if res.Verdict != CannotJudge || !res.Permanent || !strings.Contains(joined, "set acceptFlakeConfig") || !strings.Contains(res.Reason, cache.URL) {
+				t.Errorf("maxBuilds %d: Verdict = %d, Permanent = %v, want a permanent CannotJudge naming the cache: %s", maxBuilds, res.Verdict, res.Permanent, joined)
+			}
+			if strings.Contains(joined, "re-run once") {
+				t.Errorf("must not suggest that a re-run helps: %s", joined)
+			}
+		}
+		if res := run(warning, 2000, []string{cache.URL + "/?priority=3"}, false); res.Verdict != Pass {
+			t.Errorf("nix.conf has the cache too: Verdict = %d, want Pass: %v", res.Verdict, res.Stderr)
+		}
+		if res := run(warning, 2000, nil, true); res.Verdict != Pass {
+			t.Errorf("write-baseline hands nix its substituters: Verdict = %d, want Pass: %v", res.Verdict, res.Stderr)
+		}
+	}
+	if res := run("", 2000, nil, false); res.Verdict != Pass {
+		t.Errorf("no refusal: Verdict = %d, want Pass: %v", res.Verdict, res.Stderr)
+	}
+	if res := run("", 1, nil, false); res.Verdict != CannotJudge || res.Permanent {
+		t.Errorf("over the cap without a refusal must stay retryable: %d %v", res.Verdict, res.Permanent)
+	}
+}
+
+func TestRun_UnreadableNixOutputIsPermanent(t *testing.T) {
+	plan := buildPlan("some-pkg-1.0")
+	srv := allUpServer(t, 200)
+	for _, doc := range []string{`{"version":5,"derivations":{}}`, `{"version":4,"derivations":{}}`} {
+		res := Run(context.Background(), noopProbeClient(), stubHydraClient(), Input{
+			PlanText: plan, NixRC: 0, DerivationShowDocs: [][]byte{[]byte(doc)},
+			Policy: testPolicy(t, []string{srv.URL}, 2000, 25),
+		})
+		if last := res.Stderr[len(res.Stderr)-1]; res.Verdict != CannotJudge || !res.Permanent || !strings.Contains(last, "update flake-gate") {
+			t.Errorf("%s: Verdict = %d, Permanent = %v, last line %q", doc, res.Verdict, res.Permanent, last)
+		}
 	}
 }
 
@@ -733,6 +799,19 @@ func TestRun_NextHintMentionsFailedUpstreamJobsetDash(t *testing.T) {
 	joined := strings.Join(res.Stderr, "\n")
 	if !strings.Contains(joined, "next: hold - it cannot build here either; self-heals once nixos-unstable ships a fixed eval") {
 		t.Fatalf("stderr = %s, missing the failed-upstream next-hint with the jobset dash-joined", joined)
+	}
+}
+
+func TestRun_NextHintNamesPolicyBaselineCommand(t *testing.T) {
+	plan := buildPlan("some-new-pkg-1.0")
+	docs := []byte(drvJSON(firstKey(plan), "", "", "", hash32("outbc")+"-some-new-pkg-1.0"))
+	srv := allUpServer(t, 404)
+	res := Run(context.Background(), noopProbeClient(), stubHydraClient(), Input{
+		PlanText: plan, NixRC: 0, DerivationShowDocs: [][]byte{docs},
+		Policy: testPolicy(t, []string{srv.URL}, 2000, 25),
+	})
+	if joined := strings.Join(res.Stderr, "\n"); !strings.Contains(joined, "re-measure with: task gate-baseline; otherwise hold.") {
+		t.Fatalf("stderr = %s, missing the policy's re-measure command", joined)
 	}
 }
 

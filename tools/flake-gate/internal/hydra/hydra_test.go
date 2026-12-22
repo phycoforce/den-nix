@@ -89,6 +89,18 @@ func TestVerdict_Unreachable(t *testing.T) {
 	}
 }
 
+func TestVerdict_CheckCommandIsOptional(t *testing.T) {
+	srv := newServer(t, nil, 500)
+	c := &Client{BaseURL: srv.URL, Jobset: "nixos/unstable", MaxLookups: 10}
+	if v := c.Verdict(context.Background(), "some-pkg", candidateOut, ""); v.Detail != "Hydra unreachable" {
+		t.Fatalf("Detail = %q, want no check hint", v.Detail)
+	}
+	c.CheckCommand = "task hydra-check"
+	if v := c.Verdict(context.Background(), "some-pkg", candidateOut, ""); v.Detail != "Hydra unreachable; check: task hydra-check some-pkg" {
+		t.Fatalf("Detail = %q", v.Detail)
+	}
+}
+
 func TestVerdict_FailedUpstream_ExactHashMatch(t *testing.T) {
 	srv := newServer(t, []build{{ID: 1, BuildStatus: ptr(1), Finished: 1, OutputHash: candidateHash}}, 0)
 	c := &Client{BaseURL: srv.URL, Jobset: "nixos/unstable", MaxLookups: 10}

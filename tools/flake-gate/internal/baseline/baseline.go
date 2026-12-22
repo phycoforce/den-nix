@@ -32,14 +32,15 @@ func (b Baseline) Tolerates(pname string) bool {
 	return ok
 }
 
-// Header is the baseline file's exact comment block.
-func Header(measuredDate, rev string) []string {
+// Header is the baseline file's exact comment block; regenerate is the
+// command it tells a reader to re-measure with.
+func Header(measuredDate, rev, regenerate string) []string {
 	return []string{
 		"# Measured expected-local set: pnames no PUBLIC substituter serves at a",
 		"# healthy lock - unfree repacks, FHS envs, repo-owned flake packages,",
 		"# per-config builds. The gate tolerates these; they compile at switch",
 		"# time, so review the cost of every newly added entry (the writer",
-		"# prints them). Regenerate with: mise run gate-baseline",
+		"# prints them). Regenerate with: " + regenerate,
 		"# (cold store, own cache excluded: the own cache only proves what a",
 		"# PAST run pushed, not what a candidate lock will need). Re-measuring",
 		"# MERGES with existing entries - an incremental cache means one",

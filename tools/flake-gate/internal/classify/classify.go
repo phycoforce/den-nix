@@ -1,4 +1,4 @@
-// Package classify decodes `nix derivation show` schema v4 and sorts every
+// Package classify decodes `nix derivation show` and sorts every
 // BUILD-section derivation into fod / local-by-policy / check, plus a
 // trivial-builder flag.
 package classify
@@ -22,17 +22,18 @@ const (
 
 // Row is one classified BUILD derivation.
 type Row struct {
-	Drv     string // schema-v4 key, "<hash>-<name>.drv" (store-relative)
+	Drv     string // "<hash>-<name>.drv" (store-relative)
 	Out     string // output path ("" for a FOD - must never reach the probe)
 	Kind    Kind
 	System  string
 	Trivial bool
 }
 
-// Derivation decodes enough of schema v4 for the classifier.
-// Env values are plain strings in v4; structuredAttrs carries real JSON
-// types, decoded loosely via interface{}.
+// Derivation is as much of a derivation as the classifier needs, in the shape
+// normalize produces: store-relative output paths, and StructuredAttrs set
+// whichever way nix encoded them.
 type Derivation struct {
+	Version         int                    `json:"version"`
 	Env             map[string]string      `json:"env"`
 	StructuredAttrs map[string]interface{} `json:"structuredAttrs"`
 	System          string                 `json:"system"`
@@ -45,32 +46,89 @@ type Output struct {
 	Method string  `json:"method"`
 }
 
-type showDoc struct {
-	Derivations map[string]Derivation `json:"derivations"`
-}
+// maxSchema is the newest derivation-show schema this decoder knows.
+const maxSchema = 4
 
 // stdenvNoCC is the trivial-builder stdenv test: a store
 // path ending "-stdenv-<word>-no-cc".
 var stdenvNoCC = regexp.MustCompile(`^/nix/store/[0-9a-z]{32}-stdenv-[a-z0-9]+-no-cc$`)
 
-// Parse decodes one or more `nix derivation show` documents (xargs may
-// split a large build-drvs list across invocations; jq -rs slurps and
-// merges them - callers pass each invocation's raw output here).
+// Parse decodes and merges one or more `nix derivation show` documents, one
+// per invocation. Known layouts:
+//
+//	nix <= 2.31, Lix  {"/nix/store/<drv>": {...}}, absolute paths; older nix
+//	                  and Lix carry structuredAttrs as an env.__json string
+//	nix 2.32 (v3)     {"<drv>": {..., "version": 3}}, store-relative paths
+//	nix >= 2.33 (v4)  {"derivations": {"<drv>": {...}}, "version": 4}
+//
+// A newer schema is an error: misread, it would blame the lock.
 func Parse(jsonDocs ...[]byte) (map[string]Derivation, error) {
 	merged := map[string]Derivation{}
 	for i, doc := range jsonDocs {
 		if len(strings.TrimSpace(string(doc))) == 0 {
 			continue
 		}
-		var d showDoc
-		if err := json.Unmarshal(doc, &d); err != nil {
+		derivs, err := parseDoc(doc)
+		if err != nil {
 			return nil, fmt.Errorf("decoding derivation-show doc %d: %w", i, err)
 		}
-		for k, v := range d.Derivations {
-			merged[k] = v
+		for k, v := range derivs {
+			merged[storeName(k)] = normalize(v)
 		}
 	}
 	return merged, nil
+}
+
+func parseDoc(doc []byte) (map[string]Derivation, error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(doc, &top); err != nil {
+		return nil, err
+	}
+	if inner, ok := top["derivations"]; ok {
+		var version int
+		if raw, ok := top["version"]; ok {
+			if err := json.Unmarshal(raw, &version); err != nil {
+				return nil, fmt.Errorf("schema version: %w", err)
+			}
+		}
+		if err := checkSchema(version); err != nil {
+			return nil, err
+		}
+		doc = inner
+	}
+	var derivs map[string]Derivation
+	if err := json.Unmarshal(doc, &derivs); err != nil {
+		return nil, err
+	}
+	for _, d := range derivs {
+		if err := checkSchema(d.Version); err != nil {
+			return nil, err
+		}
+	}
+	return derivs, nil
+}
+
+func checkSchema(version int) error {
+	if version > maxSchema {
+		return fmt.Errorf("schema v%d is newer than this gate understands (v%d)", version, maxSchema)
+	}
+	return nil
+}
+
+func normalize(d Derivation) Derivation {
+	if raw := d.Env["__json"]; raw != "" && d.StructuredAttrs == nil {
+		_ = json.Unmarshal([]byte(raw), &d.StructuredAttrs)
+	}
+	for name, o := range d.Outputs {
+		o.Path = storeName(o.Path)
+		d.Outputs[name] = o
+	}
+	return d
+}
+
+// storeName drops any leading store directory.
+func storeName(p string) string {
+	return p[strings.LastIndexByte(p, '/')+1:]
 }
 
 // Classify turns decoded derivations into Rows, sorted by Drv so output
@@ -101,8 +159,7 @@ func classifyOne(drv string, d Derivation) Row {
 }
 
 // resolveOutput picks outputs.out.path, else the first output's path, else
-// "". fod is true when any output carries a "hash" key (v4's FOD shape has
-// {hash,method} and no path).
+// "". fod is true when any output carries a "hash" key.
 func resolveOutput(outputs map[string]Output) (path string, fod bool) {
 	for _, o := range outputs {
 		if o.Hash != nil {
@@ -127,7 +184,7 @@ func resolveOutput(outputs map[string]Output) (path string, fod bool) {
 }
 
 // isLocalPolicy checks preferLocalBuild/allowSubstitutes in env OR
-// structuredAttrs, including the legacy env.__json fallback for pre-v4 nix.
+// structuredAttrs.
 func isLocalPolicy(d Derivation) bool {
 	e, s := d.Env, d.StructuredAttrs
 	if e["preferLocalBuild"] == "1" {
@@ -141,20 +198,6 @@ func isLocalPolicy(d Derivation) bool {
 	}
 	if b, ok := s["allowSubstitutes"].(bool); ok && !b {
 		return true
-	}
-	if raw, ok := e["__json"]; ok && raw != "" {
-		var legacy struct {
-			PreferLocalBuild *bool `json:"preferLocalBuild"`
-			AllowSubstitutes *bool `json:"allowSubstitutes"`
-		}
-		if json.Unmarshal([]byte(raw), &legacy) == nil {
-			if legacy.PreferLocalBuild != nil && *legacy.PreferLocalBuild {
-				return true
-			}
-			if legacy.AllowSubstitutes != nil && !*legacy.AllowSubstitutes {
-				return true
-			}
-		}
 	}
 	return false
 }

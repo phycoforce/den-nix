@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -60,8 +61,10 @@ type Counts struct {
 // stderr, set its exit code, and fill --json.
 type Result struct {
 	Verdict     Verdict
-	Reason      string // headline cannot-judge/violation reason, "" on a clean pass
-	Summary     string // the one ">> plan-gate: ..." line (empty on early exits)
+	Reason      string             // headline cannot-judge/violation reason, "" on a clean pass
+	Eval        *nixplan.EvalCause // set only when evaluation itself failed
+	Permanent   bool               // a cannot-judge that no re-run will clear
+	Summary     string             // the one ">> plan-gate: ..." line (empty on early exits)
 	Stderr      []string
 	Violations  []ViolationRow
 	Health      []probe.Health
@@ -85,6 +88,9 @@ type Input struct {
 	// LoadDerivations, when set, replaces DerivationShowDocs and runs only once the
 	// plan passed the cheap guards (the max-builds cap must fail fast offline).
 	LoadDerivations func(drvs []string) ([][]byte, error)
+	// NixSubstituters returns the substituters nix uses without the flake's own;
+	// only called when nix refused those.
+	NixSubstituters func() []string
 	Baseline        baseline.Baseline
 	Policy          policy.Compiled // env overrides already applied
 	NixpkgsAgeDays  *int            // optional, only for the empty-plan message
@@ -115,6 +121,7 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 		return Result{
 			Verdict: Violation,
 			Reason:  "evaluation failed: " + cause.Class,
+			Eval:    &cause,
 			Stderr:  append(stderr, cause.Lines()...),
 			Health:  health,
 		}
@@ -129,12 +136,18 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 		// Both lines belong on stdout (Summary), never Stderr.
 		detail := "   (this is NOT substituter health"
 		if in.NixpkgsAgeDays != nil {
-			detail += fmt.Sprintf("; lock is %dd old - probe a candidate with: mise run check-tip)", *in.NixpkgsAgeDays)
+			detail += fmt.Sprintf("; lock is %dd old - probe a candidate with: %s)", *in.NixpkgsAgeDays, in.Policy.Commands.CheckTip)
 		} else {
 			detail += ")"
 		}
 		msg := ">> plan-gate: plan is empty - closure already realized locally; nothing to prove."
 		return Result{Verdict: Pass, Summary: msg + "\n" + detail, Health: health}
+	}
+
+	// A baseline run hands nix its substituters explicitly.
+	var unused []string
+	if !in.WriteBaseline && nixplan.IgnoredFlakeSubstituters(in.PlanText) {
+		unused = unusedSubstituters(in)
 	}
 
 	hasUnknown := plan.UnknownCount > 0
@@ -160,6 +173,9 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 		}
 	}
 	if len(buildDrvs) > maxBuilds || bootstrap {
+		if len(unused) > 0 {
+			return ignoredSubstituters(fmt.Sprintf("%d derivations to build", len(buildDrvs)), unused, health)
+		}
 		return cannotJudge(fmt.Sprintf(
 			"%d derivations to build (cap %d) or bootstrap seeds present - what 'no substituter reachable' looks like, not what 'upstream broke' looks like",
 			len(buildDrvs), maxBuilds), nil, health)
@@ -176,13 +192,13 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 	}
 	derivs, err := classify.Parse(docs...)
 	if err != nil {
-		return cannotJudge("nix derivation show output did not decode: "+err.Error(), nil, health)
+		return cannotEverJudge("nix derivation show output did not decode: "+err.Error(), unreadableNix, health)
 	}
 	rows := classify.Classify(derivs)
 	if len(rows) != len(buildDrvs) {
-		return cannotJudge(fmt.Sprintf(
+		return cannotEverJudge(fmt.Sprintf(
 			"classified %d of %d build derivations - nix derivation show schema drift? Cannot judge an unexamined plan.",
-			len(rows), len(buildDrvs)), nil, health)
+			len(rows), len(buildDrvs)), unreadableNix, health)
 	}
 
 	var localCount, fodCount int
@@ -226,16 +242,23 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 			len(results), len(toProbe)), nil, health)
 	}
 
-	servedCount := 0
+	servedCount, unusable := 0, 0
 	var unserved []probe.Result
 	for _, r := range results {
 		if r.Served {
 			servedCount++
+			if slices.Contains(unused, r.Sub) {
+				unusable++
+			}
 		} else {
 			unserved = append(unserved, r)
 		}
 	}
 	sort.Slice(unserved, func(i, j int) bool { return unserved[i].Drv < unserved[j].Drv })
+
+	if unusable > 0 {
+		return ignoredSubstituters(fmt.Sprintf("%d build(s) a cache serves would still compile locally", unusable), unused, health)
+	}
 
 	configArtifacts := 0
 	var toleratedNames, trivialNames, i686Names, measuredUnserved []string
@@ -294,7 +317,7 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 			stderrLines = append(stderrLines, blockedLines(*v)...)
 		} else {
 			stderrLines = append(stderrLines, newViolationLines(*v, baselineBase)...)
-			stderrLines = append(stderrLines, nextHint(verdict.Class, in.Policy.Hydra.Jobset))
+			stderrLines = append(stderrLines, nextHint(verdict.Class, in.Policy.Hydra.Jobset, in.Policy.Commands.WriteBaseline))
 		}
 	}
 	allViolations := append(unprobeableViolations, pendingViolations...)
@@ -322,7 +345,7 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 	if in.WriteBaseline && len(unreachable) > 0 {
 		lines := append([]string{}, stderrLines...)
 		return appendCannotJudge(Result{Stderr: lines, Health: health, MeasuredUnserved: policy.SortedPnames(measuredUnserved)},
-			"not writing a baseline measured while substituters were unreachable", nil, health)
+			"not writing a baseline measured while substituters were unreachable", nil, health, retryAdvice)
 	}
 
 	trivialUnique := policy.SortedPnames(trivialNames)
@@ -334,7 +357,7 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 		if violations > 0 || len(i686Unique) > 0 {
 			// The summary line prints UNCONDITIONALLY before this check:
 			// it still exits 2, but stdout already has the counts.
-			res := appendCannotJudge(Result{Stderr: stderrLines, Health: health}, "violations/i686-tolerated above may be phantoms of the unreachable cache", nil, health)
+			res := appendCannotJudge(Result{Stderr: stderrLines, Health: health}, "violations/i686-tolerated above may be phantoms of the unreachable cache", nil, health, retryAdvice)
 			res.Summary = summary
 			return res
 		}
@@ -373,14 +396,56 @@ func Run(ctx context.Context, probeClient *probe.Client, hydraClient *hydra.Clie
 	}
 }
 
+const (
+	retryAdvice   = "re-run once every substituter answers (probe: curl -sI <substituter>/nix-cache-info)."
+	unreadableNix = "this gate cannot read this nix's output - update flake-gate, or run it with an older nix."
+)
+
 func cannotJudge(reason string, evidence []string, health []probe.Health) Result {
-	return appendCannotJudge(Result{}, reason, evidence, health)
+	return appendCannotJudge(Result{}, reason, evidence, health, retryAdvice)
+}
+
+// cannotEverJudge is a cannot-judge no re-run will clear; advice names what
+// will.
+func cannotEverJudge(reason, advice string, health []probe.Health) Result {
+	res := appendCannotJudge(Result{}, reason, nil, health, advice)
+	res.Permanent = true
+	return res
+}
+
+// ignoredSubstituters is the verdict when the policy counts on caches nix will
+// not use: probing them says nothing about what a switch would fetch.
+func ignoredSubstituters(effect string, unused []string, health []probe.Health) Result {
+	return cannotEverJudge(
+		fmt.Sprintf("nix will not use %s (not in nix.conf, and this flake's nixConfig is not trusted) - %s", strings.Join(unused, ", "), effect),
+		"set acceptFlakeConfig in the policy to trust this flake's nixConfig, or add those substituters and their public keys to nix.conf.", health)
+}
+
+// unusedSubstituters lists the policy's substituters nix itself does not have.
+func unusedSubstituters(in Input) []string {
+	normal := func(u string) string {
+		u, _, _ = strings.Cut(u, "?")
+		return strings.TrimRight(u, "/")
+	}
+	has := map[string]bool{}
+	if in.NixSubstituters != nil {
+		for _, u := range in.NixSubstituters() {
+			has[normal(u)] = true
+		}
+	}
+	var out []string
+	for _, u := range in.Policy.Substituters {
+		if !has[normal(u)] {
+			out = append(out, u)
+		}
+	}
+	return out
 }
 
 // appendCannotJudge appends the cannot-judge block to any stderr lines
 // already gathered (used by the write-baseline-during-outage and
 // phantom-violation paths, which must keep what was already printed).
-func appendCannotJudge(base Result, reason string, evidence []string, health []probe.Health) Result {
+func appendCannotJudge(base Result, reason string, evidence []string, health []probe.Health, advice string) Result {
 	lines := append(base.Stderr, fmt.Sprintf("?? plan-gate: %s - cannot judge this plan.", reason))
 	if len(evidence) > 0 {
 		lines = append(lines, "   nix reported:")
@@ -392,7 +457,7 @@ func appendCannotJudge(base Result, reason string, evidence []string, health []p
 	for _, h := range health {
 		lines = append(lines, healthLine(h))
 	}
-	lines = append(lines, "   nothing was judged; re-run once every substituter answers (probe: curl -sI <substituter>/nix-cache-info).")
+	lines = append(lines, "   nothing was judged; "+advice)
 	base.Verdict, base.Reason, base.Stderr, base.Health = CannotJudge, reason, lines, health
 	return base
 }
@@ -461,7 +526,7 @@ func newViolationLines(v ViolationRow, baselineBase string) []string {
 // nextHint is only printed after a NEW violation - the baseline is for
 // packages no one ever serves, so an upstream failure or a pending build
 // would otherwise be tolerated there forever.
-func nextHint(class hydra.Class, jobset string) string {
+func nextHint(class hydra.Class, jobset, writeBaseline string) string {
 	switch class {
 	case hydra.FailedUpstream:
 		jobsetDash := strings.Replace(jobset, "/", "-", 1)
@@ -469,7 +534,7 @@ func nextHint(class hydra.Class, jobset string) string {
 	case hydra.Pending:
 		return "   next: hold - self-heals once Hydra finishes and the cache catches up. Never re-baseline it."
 	default:
-		return "   next: if Hydra never builds it and it is cheap (wrapper, repack, unfree blob), re-measure with: mise run gate-baseline; otherwise hold."
+		return "   next: if Hydra never builds it and it is cheap (wrapper, repack, unfree blob), re-measure with: " + writeBaseline + "; otherwise hold."
 	}
 }
 
