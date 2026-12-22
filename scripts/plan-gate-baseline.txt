@@ -15,6 +15,7 @@ claude-code
 glibc-locales
 nvidia-open
 nvidia-persistenced
+nvidia-x11
 opnix
 plex-desktop
 protontricks
