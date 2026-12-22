@@ -5,10 +5,5 @@
 # header) written by mise run gate-baseline; hex revs misflag as words.
 extend-exclude = ["flake.lock", "scripts/plan-gate-baseline.txt"]
 
-[default]
-# nixpkgs license ids in captured eval errors ("nd" reads as a typo of "and"),
-# and store-path hashes.
-extend-ignore-re = ["cc-by-nc-nd-[0-9]+", "[0-9a-z]{32}-"]
-
 [default.extend-words]
 # Add project-specific tokens here only if typos ever misflags a real word.

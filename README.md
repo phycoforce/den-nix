@@ -71,7 +71,7 @@ generated files under `~/.config/homeops-mcp/`.
 ## Rebuilds
 
 Day-to-day rebuilds go through the mise tasks in `mise.toml` (`mise tasks`
-lists them; run `mise trust` once per checkout), which run the plan-gate
+lists them; run `mise trust` once per checkout), which run flake-gate
 first — it refuses a lock whose non-trivial derivations no substituter can
 serve:
 
