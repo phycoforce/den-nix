@@ -87,7 +87,7 @@ in
   # bump only changes on purpose. To upgrade, edit the tag and run
   # `mise run write-flake` and `nix flake update flake-gate`.
   flake-file.inputs.flake-gate = {
-    url = "github:phycoforce/flake-gate/v0.8.3";
+    url = "github:phycoforce/flake-gate/v0.8.7";
     inputs.nixpkgs.follows = "nixpkgs";
   };
 
