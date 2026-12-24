@@ -105,16 +105,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1798044047,
-        "narHash": "sha256-c+ouO9NYBnlS65DNpGTbqLUJ2uFNNiz1DIf8uGLtvSE=",
+        "lastModified": 1798114272,
+        "narHash": "sha256-Ay829Rf9/Bf9waCumWZcKzos1PSuhhZ1rGgKnGEPp0U=",
         "owner": "phycoforce",
         "repo": "flake-gate",
-        "rev": "5dd778dd3248f2dbaf56480d81bb0dfcd39e9bb5",
+        "rev": "e869a05b04f50677c91dcdc179b20c1a2015d595",
         "type": "github"
       },
       "original": {
         "owner": "phycoforce",
-        "ref": "v0.8.3",
+        "ref": "v0.8.7",
         "repo": "flake-gate",
         "type": "github"
       }
