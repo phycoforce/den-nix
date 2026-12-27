@@ -5,30 +5,19 @@
       enable = true;
       configurationLimit = 10;
     };
-    timeout = 5;
   };
-
-  boot.supportedFilesystems = [
-    "btrfs"
-    "vfat"
-  ];
 
   boot.consoleLogLevel = 3;
 
-  boot.initrd.availableKernelModules = [
-    "ahci"
-    "nvme"
-    "sd_mod"
-    "usb_storage"
-    "usbhid"
-    "xhci_pci"
-  ];
+  boot.initrd.availableKernelModules = [ "usb_storage" ];
   boot.kernelModules = [ "kvm-amd" ];
   boot.kernelParams = [
     "quiet"
     "udev.log_level=3"
     "rd.udev.log_level=3"
     "rd.systemd.show_status=auto"
+    # The CachyOS kernel enables zswap by default, which would compress in front of zram.
+    "zswap.enabled=0"
   ];
 
   zramSwap.enable = true;

@@ -95,8 +95,4 @@ in
     fsType = "btrfs";
     options = rootOptions ++ [ "nofail" ];
   };
-
-  swapDevices = [ ];
-
-  networking.useDHCP = lib.mkDefault true;
 }

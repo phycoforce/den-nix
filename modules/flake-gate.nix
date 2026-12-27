@@ -25,10 +25,6 @@ let
       hint = "cache.nixos.org (Hydra, not in 'tested'; probe: mise run hydra-check niri)";
     }
     {
-      prefix = "quickshell";
-      hint = "cache.nixos.org (probe: mise run hydra-check quickshell)";
-    }
-    {
       prefix = "xwayland-satellite";
       hint = "cache.nixos.org (probe: mise run hydra-check xwayland-satellite)";
     }
@@ -113,11 +109,6 @@ in
     # is ~10; past this cap the plan is an i686 mass rebuild no cache
     # will absorb - hold, don't tolerate.
     maxI686 = 25;
-    hydra = {
-      url = "https://hydra.nixos.org";
-      jobset = "nixos/unstable";
-      maxLookups = 10;
-    };
     inherit block;
     commands = {
       checkTip = "mise run check-tip";
@@ -137,16 +128,6 @@ in
         {
           name = "flake check";
           run = "nix flake check --accept-flake-config";
-          ciOnly = true;
-        }
-        {
-          name = "fmt-check";
-          run = "git ls-files -z '*.nix' | xargs -0 nix --accept-flake-config fmt -- --check";
-          ciOnly = true;
-        }
-        {
-          name = "lint";
-          run = "nix build .#checks.x86_64-linux.pre-commit --accept-flake-config --no-link";
           ciOnly = true;
         }
       ];

@@ -64,7 +64,8 @@ chmod 600 ~/.config/opnix/token
 ```
 
 The service account needs read access to
-`op://kubernetes/cluster_secrets/SECRET_DOMAIN` and
+`op://kubernetes/cluster_secrets/SECRET_DOMAIN`,
+`op://kubernetes/cluster_secrets/SECRET_DOMAIN_2` and
 `op://kubernetes/memini/MEMINI_API_KEY`. Never commit the token or the
 generated files under `~/.config/homeops-mcp/`.
 
@@ -109,10 +110,10 @@ Health checks after a rebuild or boot:
 
 ```sh
 uname -r                          # CachyOS kernel
-systemctl status scx.service display-manager.service home-manager-aaron.service
+systemctl status scx_loader.service display-manager.service home-manager-aaron.service
 nvidia-smi
 findmnt /mnt/SSD2
-pgrep -a 'niri|noctalia|xwayland-satellite'
+pgrep -a 'niri|noctalia|xwayland-sat'
 ```
 
 Secrets and agent CLIs: the OpNix token and generated secret files should be
@@ -120,11 +121,9 @@ Secrets and agent CLIs: the OpNix token and generated secret files should be
 
 ```sh
 stat -c '%U:%G %a %n' ~/.config/opnix/token \
-  ~/.config/homeops-mcp/secret-domain ~/.config/homeops-mcp/memini-api-key
+  ~/.config/homeops-mcp/{secret-domain,secret-domain-2,memini-api-key}
 ```
 
 If 1Password is unreachable during a rebuild, Home Manager keeps using the
 existing secret files; only a fresh bootstrap requires 1Password to be
-reachable. Claude Code activation steps no-op until `api.anthropic.com`
-resolves, so agent CLI setup may only complete on a rebuild after the network
-is up.
+reachable.

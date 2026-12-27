@@ -21,10 +21,8 @@
         ...
       }:
       let
-        homeopsMcp = import ./_home/homeops-mcp-paths.nix config;
-        homeopsMcpSecretDomainPath = homeopsMcp.secretDomain;
-        homeopsMcpSecretDomain2Path = homeopsMcp.secretDomain2;
-        homeopsMcpMeminiApiKeyPath = homeopsMcp.meminiApiKey;
+        configDir = "${config.xdg.configHome}/homeops-mcp";
+        inherit (config.programs.onepassword-secrets) secretPaths;
         opnixTokenFile = "${config.xdg.configHome}/opnix/token";
         opnixPackage = inputs'.opnix.packages.default;
         homeopsMcpOpnixConfig = pkgs.writeText "homeops-mcp-opnix-secrets.json" (
@@ -50,19 +48,19 @@
           secrets = {
             secretDomain = {
               reference = "op://kubernetes/cluster_secrets/SECRET_DOMAIN";
-              path = homeopsMcp.secretDomain;
+              path = "${configDir}/secret-domain";
               group = "aaron";
               mode = "0600";
             };
             secretDomain2 = {
               reference = "op://kubernetes/cluster_secrets/SECRET_DOMAIN_2";
-              path = homeopsMcp.secretDomain2;
+              path = "${configDir}/secret-domain-2";
               group = "aaron";
               mode = "0600";
             };
             meminiApiKey = {
               reference = "op://kubernetes/memini/MEMINI_API_KEY";
-              path = homeopsMcp.meminiApiKey;
+              path = "${configDir}/memini-api-key";
               group = "aaron";
               mode = "0600";
             };
@@ -72,9 +70,9 @@
         home.activation.retrieveOpnixSecrets = lib.mkForce (
           lib.hm.dag.entryAfter [ "createOpnixDirs" ] ''
             have_homeops_mcp_secrets() {
-              [ -s ${lib.escapeShellArg homeopsMcpSecretDomainPath} ] \
-                && [ -s ${lib.escapeShellArg homeopsMcpSecretDomain2Path} ] \
-                && [ -s ${lib.escapeShellArg homeopsMcpMeminiApiKeyPath} ]
+              [ -s ${lib.escapeShellArg secretPaths.secretDomain} ] \
+                && [ -s ${lib.escapeShellArg secretPaths.secretDomain2} ] \
+                && [ -s ${lib.escapeShellArg secretPaths.meminiApiKey} ]
             }
 
             if [ -n "''${DRY_RUN_CMD:-}" ]; then
@@ -90,6 +88,9 @@
                 echo "ERROR: Cannot read OpNix token at ${opnixTokenFile}" >&2
                 exit 1
               fi
+            # At boot this runs before the network is up; a fetch only delays the greeter.
+            elif [ -z "$(${pkgs.iproute2}/bin/ip route show default)" ] && have_homeops_mcp_secrets; then
+              echo "No network yet; using existing HomeOps MCP secrets"
             else
               echo "Processing config file: ${homeopsMcpOpnixConfig}"
               if ${opnixPackage}/bin/opnix secret \

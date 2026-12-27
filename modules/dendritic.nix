@@ -1,9 +1,16 @@
-{ inputs, ... }:
+{ config, inputs, ... }:
 {
   imports = [
     (inputs.flake-file.flakeModules.dendritic or { })
     (inputs.den.flakeModules.dendritic or { })
+    # Misspelt aspect, host and user keys fail instead of being dropped.
+    (inputs.den.flakeModules.strict or { })
   ];
+
+  # The installed system trusts exactly the caches the flake names.
+  den.default.nixos.nix.settings = {
+    inherit (config.flake-file.nixConfig) extra-substituters extra-trusted-public-keys;
+  };
 
   flake-file = {
     description = "Den starter for Aaron's NixOS desktop";

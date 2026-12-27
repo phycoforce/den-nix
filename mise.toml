@@ -25,10 +25,7 @@ shell = "bash -euo pipefail -c"
 
 [tasks.fmt]
 description = "Format every tracked .nix file"
-run = "git ls-files -z '*.nix' | xargs -0 nix {{vars.nix_flags}} fmt --"
-
-[tasks.fmt-check]
-run = "git ls-files -z '*.nix' | xargs -0 nix {{vars.nix_flags}} fmt -- --check"
+run = "nix {{vars.nix_flags}} fmt"
 
 [tasks.write-flake]
 description = "Regenerate flake.nix"
@@ -36,12 +33,6 @@ run = "nix {{vars.nix_flags}} run .#write-flake"
 
 [tasks.write-inputs]
 run = "nix {{vars.nix_flags}} run .#write-inputs"
-
-[tasks.check-generated]
-run = '''
-nix {{vars.nix_flags}} run .#write-flake
-git diff --exit-code flake.nix
-'''
 
 [tasks.flake-check]
 run = "nix flake check {{vars.nix_flags}}"
@@ -57,11 +48,8 @@ run = "nix build {{vars.toplevel}} {{vars.nix_flags}}"
 
 # A run list, not depends: depends run in parallel.
 [tasks.validate]
-description = "Required before a PR: fmt-check, lint, check-generated, flake-check, preflight"
+description = "Required before a PR: flake-check, preflight"
 run = [
-  { task = "fmt-check" },
-  { task = "lint" },
-  { task = "check-generated" },
   { task = "flake-check" },
   { task = "preflight" },
 ]

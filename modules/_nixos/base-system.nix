@@ -10,16 +10,6 @@
       "nix-command"
       "flakes"
     ];
-    extra-substituters = [
-      "https://cache.lantian.pub/lantian"
-      "https://nix-community.cachix.org"
-      "https://phycoforce.cachix.org"
-    ];
-    extra-trusted-public-keys = [
-      "lantian:WVGO7vsRMSEN+h7Lp7kv6SAmrkEXgUGbbXm7jMDjBuQ="
-      "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
-      "phycoforce.cachix.org-1:a0cdy4WlT8NxyM5n3jrWdjoBXa5Iri3UVnM7VmvpwvY="
-    ];
     # An unreachable substituter fails in ~5s instead of stalling 15s ×
     # retries per path.
     connect-timeout = 5;
@@ -71,7 +61,6 @@
     avahi = {
       enable = true;
       nssmdns4 = true;
-      openFirewall = true;
     };
     blueman.enable = true;
     gvfs.enable = true;

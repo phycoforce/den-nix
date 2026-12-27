@@ -1,9 +1,6 @@
 { pkgs, ... }:
 {
-  programs.niri = {
-    enable = true;
-    useNautilus = true;
-  };
+  programs.niri.enable = true;
 
   programs.qylock = {
     enable = true;
@@ -15,28 +12,19 @@
   services = {
     xserver.enable = true;
 
-    displayManager = {
-      defaultSession = "niri";
-      sddm = {
-        enable = true;
-        theme = "pixel-night-city";
-        # Keep the greeter on X11 for reliable mouse input before login.
-        wayland.enable = false;
-        extraPackages = with pkgs.kdePackages; [
-          breeze-icons
-          kirigami
-          ksvg
-          qqc2-breeze-style
-          qqc2-desktop-style
-        ];
-      };
+    displayManager.sddm = {
+      enable = true;
+      # Keep the greeter on X11 for reliable mouse input before login.
+      wayland.enable = false;
+      extraPackages = with pkgs.kdePackages; [
+        breeze-icons
+        kirigami
+        ksvg
+        qqc2-breeze-style
+        qqc2-desktop-style
+      ];
     };
-
-    # Keep the keyring PAM hooks explicit for SDDM password-login auto-unlock.
-    gnome.gnome-keyring.enable = true;
   };
-
-  security.pam.services.sddm.enableGnomeKeyring = true;
 
   environment.systemPackages = with pkgs; [
     adw-gtk3
