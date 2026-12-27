@@ -18,7 +18,6 @@
     usbutils
     wl-clipboard
     xdg-utils
-    xwayland-satellite
     zip
   ];
 }

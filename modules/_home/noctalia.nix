@@ -71,7 +71,7 @@ in
       shell = {
         external_ip_enabled = true;
         # Only one polkit agent can register per session, so the standalone
-        # polkit-kde-agent autostart is deliberately absent from _home/niri.nix.
+        # polkit-kde-agent autostart is deliberately absent from _home/niri.kdl.
         polkit_agent = true;
         launcher = {
           app_grid = true;
@@ -83,7 +83,7 @@ in
         };
         screen_corners.enabled = true;
 
-        # These also govern the Ctrl+Shift+1/2 binds in _home/niri.nix, which
+        # These also govern the Ctrl+Shift+1/2 binds in _home/niri.kdl, which
         # go through the shell rather than niri's built-in screenshot actions;
         # the cost is that captures now need noctalia running.
         screenshot = {
@@ -105,10 +105,9 @@ in
         wallpaper_scheme = "faithful";
         templates = {
           # Each id rewrites that app's own theme file; the counterpart that
-          # selects it lives elsewhere: niri/noctalia.kdl (_home/niri.nix),
-          # starship palette markers (_home/core.nix), `theme = noctalia` in
-          # _home/ghostty.nix, and one UNMANAGED file — gtk.css's @import of
-          # noctalia.css. "qt" stays off deliberately: with
+          # selects it lives elsewhere: the include in _home/niri.kdl, `theme =
+          # noctalia` in _home/ghostty.nix, and one UNMANAGED file — gtk.css's
+          # @import of noctalia.css. "qt" stays off deliberately: with
           # QT_QPA_PLATFORMTHEME=gtk3, Qt apps read the gtk3/gtk4 output and
           # the qt5ct/qt6ct files would never be looked at.
           builtin_ids = [
@@ -117,7 +116,6 @@ in
             "gtk3"
             "gtk4"
             "niri"
-            "starship"
           ];
           # Both need a client-side counterpart, because the engine renders
           # only where the output directory's parent already exists: discord

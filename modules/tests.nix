@@ -53,7 +53,7 @@
         };
         noctalia-v5 = {
           ok = lib.versionAtLeast host.pkgs.noctalia.version "5";
-          why = "noctalia ${host.pkgs.noctalia.version} breaks every `noctalia msg` keybind in _home/niri.nix";
+          why = "noctalia ${host.pkgs.noctalia.version} breaks every `noctalia msg` keybind in _home/niri.kdl";
         };
         claude-no-cli-in-activation = {
           ok = !activationCalls "claude";
@@ -81,12 +81,17 @@
       };
     in
     {
-      checks = lib.mapAttrs (
-        name:
-        { ok, why }:
-        pkgs.runCommandLocal name { inherit why; } (
-          if ok then "touch $out" else ''echo "${name}: $why" >&2; exit 1''
-        )
-      ) invariants;
+      checks =
+        lib.mapAttrs (
+          name:
+          { ok, why }:
+          pkgs.runCommandLocal name { inherit why; } (
+            if ok then "touch $out" else ''echo "${name}: $why" >&2; exit 1''
+          )
+        ) invariants
+        // {
+          # `niri validate` runs in this build, so a broken niri.kdl fails here too.
+          niri-config = aaron.xdg.configFile."niri/config.kdl".source;
+        };
     };
 }
