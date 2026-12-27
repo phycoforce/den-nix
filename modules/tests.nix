@@ -63,14 +63,6 @@
           ok = aaron.systemd.user.services ? claude-code-plugins;
           why = "claude plugin installs belong in a reachability-gated user service";
         };
-        codex-no-cli-in-activation = {
-          ok = !activationCalls "codex";
-          why = "an activation step runs codex; config.toml must stay a declarative merge";
-        };
-        codex-plugins-user-service = {
-          ok = aaron.systemd.user.services ? codex-plugins;
-          why = "codex plugin installs belong in a reachability-gated user service";
-        };
         noctalia-community-templates = {
           ok = lib.all (id: lib.elem id templateIds) [
             "discord"

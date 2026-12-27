@@ -126,5 +126,5 @@ stat -c '%U:%G %a %n' ~/.config/opnix/token \
 
 If 1Password is unreachable during a rebuild, Home Manager keeps using the
 existing secret files; only a fresh bootstrap requires 1Password to be
-reachable. Claude Code and Codex plugins install from user services, at the
-next login if the network was down.
+reachable. Claude Code plugins install from a user service, at the next login if
+the network was down.

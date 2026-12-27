@@ -35,12 +35,10 @@
           else
             pkgs.claude-code;
         claudeBin = "${claudeCode}/bin/claude";
-        codexBin = "${pkgs.codex}/bin/codex";
-        remarshalBin = "${pkgs.remarshal}/bin/remarshal";
 
-        # Sourced by every agent wrapper and by the activation steps below, so
+        # Sourced by the claude wrapper and by the activation step below, so
         # MCP secrets stay out of the Nix store and out of the session
-        # environment while wrappers and generated config still agree.
+        # environment while wrapper and generated config still agree.
         agentEnvLoader = pkgs.writeText "agent-mcp-env" ''
           if [ -r ${lib.escapeShellArg secretPaths.secretDomain} ]; then
             export HOMEOPS_SECRET_DOMAIN="$(${pkgs.coreutils}/bin/tr -d '\r\n' < ${lib.escapeShellArg secretPaths.secretDomain})"
@@ -109,23 +107,13 @@
         '';
         playwrightMcpCommand = lib.getExe playwrightMcpWrapped;
 
-        # Agent-agnostic MCP registry; the adapters below render each entry
-        # into per-agent shape. Fields:
+        # MCP registry, rendered into ~/.claude.json below. Fields:
         #   transport  "http" or "stdio"
         #   command    stdio argv list
         #   url        shell string, expanded at activation from loader vars
         #   needs      loader vars that must be non-empty, else skip with a
         #              warning rather than register a half-resolved URL
-        #   bearerEnv  loader var holding the bearer token (Codex
-        #              bearer_token_env_var)
-        #   headersEnv header name -> loader var supplying its value
-        #   agents     front-ends to register with; default all
-        # The Claude Code jq adapter renders just type+url and asserts no auth
-        # fields sneak past it.
-        allAgents = [
-          "claude-code"
-          "codex"
-        ];
+        # Memini is not here: its plugin ships its own MCP server.
         mcpServers = {
           homeops_toolhive = {
             transport = "http";
@@ -137,21 +125,6 @@
             needs = [ "HOMEOPS_SECRET_DOMAIN_2" ];
             url = "https://konflate.$HOMEOPS_SECRET_DOMAIN_2/mcp";
           };
-          memini = {
-            # Claude Code gets Memini from the plugin below (which ships its
-            # own MCP server). The Codex plugin's bundled server has a static
-            # localhost URL (Codex expands no env in plugin MCP URLs), so it is
-            # disabled via codexPluginOverridesJson and registered here instead.
-            agents = [ "codex" ];
-            transport = "http";
-            needs = [
-              "MEMINI_MCP_URL"
-              "MEMINI_API_KEY"
-            ];
-            url = "$MEMINI_MCP_URL";
-            bearerEnv = "MEMINI_API_KEY";
-            headersEnv."X-Memini-Namespace" = "MEMINI_NAMESPACE";
-          };
           nixos = {
             transport = "stdio";
             command = [ mcpNixosCommand ];
@@ -161,76 +134,39 @@
             command = [ playwrightMcpCommand ];
           };
         };
-        mcpServersFor =
-          agent: lib.filterAttrs (_: srv: lib.elem agent (srv.agents or allAgents)) mcpServers;
 
-        # Plugins are installed by the agent's own CLI, so this is an
+        # Plugins are installed by the claude CLI, so this is an
         # install-if-missing list rather than declarative state. `id` is
-        # <plugin>@<marketplace name> for both Claude Code and Codex.
+        # <plugin>@<marketplace name>.
         agentPlugins = [
           {
             id = "memini@memini";
             plugin = "memini";
             marketplace = "https://github.com/eleboucher/memini";
-            agents = [
-              "claude-code"
-              "codex"
-            ];
           }
         ];
-        agentPluginsFor = agent: lib.filter (p: lib.elem agent p.agents) agentPlugins;
-        pluginMarketplaceName = p: lib.last (lib.splitString "@" p.id);
 
-        mkAgentWrapper =
-          {
-            name,
-            program,
-            env ? { },
-            preExec ? "",
-          }:
-          pkgs.writeShellScriptBin name ''
-            ${sourceAgentEnv}
-            export PATH=${lib.escapeShellArg agentRuntimePath}:$PATH
-            ${lib.concatStringsSep "\n" (lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}") env)}
-            ${preExec}
-            exec ${program} "$@"
-          '';
-
-        claudeCodeWrapper = mkAgentWrapper {
-          name = "claude";
-          program = claudeBin;
-          env.FORCE_AUTOUPDATE_PLUGINS = "1";
-        };
-
-        # CODEX_HOME stays at its ~/.codex default; the config merge and the
-        # plugin gate below assume it.
-        codexWrapper = mkAgentWrapper {
-          name = "codex";
-          program = codexBin;
-        };
+        claudeCodeWrapper = pkgs.writeShellScriptBin "claude" ''
+          ${sourceAgentEnv}
+          export PATH=${lib.escapeShellArg agentRuntimePath}:$PATH
+          export FORCE_AUTOUPDATE_PLUGINS=1
+          exec ${claudeBin} "$@"
+        '';
 
         # Claude Code MCP wiring is declarative: a jq merge into the top-level
         # (user-scope) mcpServers of ~/.claude.json. Launching the claude CLI
         # from boot-time activation is what caused the daily re-login (OAuth
         # refresh against a not-yet-reachable API loses the refresh token).
-        claudeMcpServers = mcpServersFor "claude-code";
-        claudeMcpNamesJson = builtins.toJSON (lib.attrNames claudeMcpServers);
-        claudeMcpStdioJson = builtins.toJSON (
+        mcpNamesJson = builtins.toJSON (lib.attrNames mcpServers);
+        mcpStdioJson = builtins.toJSON (
           lib.mapAttrs (_: srv: {
             type = "stdio";
             command = builtins.head srv.command;
             args = builtins.tail srv.command;
             env = { };
-          }) (lib.filterAttrs (_: srv: srv.transport == "stdio") claudeMcpServers)
+          }) (lib.filterAttrs (_: srv: srv.transport == "stdio") mcpServers)
         );
-        # The jq adapter renders only {type, url}; assert rather than silently
-        # drop auth fields on a future claude-code http server.
-        claudeMcpHttp =
-          let
-            http = lib.filterAttrs (_: srv: srv.transport == "http") claudeMcpServers;
-          in
-          assert lib.all (srv: !(srv ? bearerEnv) && !(srv ? headersEnv)) (lib.attrValues http);
-          http;
+        mcpHttp = lib.filterAttrs (_: srv: srv.transport == "http") mcpServers;
         # Registry names become shell/jq identifiers; constrain the charset
         # (and, below, uniqueness after s/-/_/) at eval time.
         mcpJqVar =
@@ -239,7 +175,7 @@
           "url_${lib.replaceStrings [ "-" ] [ "_" ] name}";
         mcpJqRef = name: "$" + mcpJqVar name;
         mcpUrlGuard =
-          agent: name: srv:
+          name: srv:
           let
             needs = srv.needs or [ ];
             # Double quotes, not escapeShellArg: the shell must expand the
@@ -254,89 +190,36 @@
               if ${lib.concatMapStringsSep " && " (v: "[ -n \"\${${v}:-}\" ]") needs}; then
                 ${assign}
               else
-                echo "WARNING: skipping ${name} MCP for ${agent} (unset ${lib.concatStringsSep ", " needs})" >&2
+                echo "WARNING: skipping ${name} MCP for Claude Code (unset ${lib.concatStringsSep ", " needs})" >&2
               fi
             '';
-        mcpUrlGuards = agent: http: lib.concatStringsSep "\n" (lib.mapAttrsToList (mcpUrlGuard agent) http);
+        mcpUrlGuards = lib.concatStringsSep "\n" (lib.mapAttrsToList mcpUrlGuard mcpHttp);
         mcpJqArgs =
-          http:
           let
-            vars = lib.mapAttrsToList (name: _: mcpJqVar name) http;
+            vars = lib.mapAttrsToList (name: _: mcpJqVar name) mcpHttp;
           in
           assert vars == lib.unique vars;
           lib.concatStringsSep " " (
-            lib.mapAttrsToList (name: _: "--arg ${mcpJqVar name} \"${mcpJqRef name}\"") http
+            lib.mapAttrsToList (name: _: "--arg ${mcpJqVar name} \"${mcpJqRef name}\"") mcpHttp
           );
         # A skipped http server (needs unmet) keeps its old entry; only keys we
         # previously managed AND that left the registry are pruned. Unmanaged
         # keys (user-added servers, oauth/project state) are never touched.
-        # `render` gives the jq expression for a http server's entry.
-        mcpJqMerge =
-          {
-            key,
-            http,
-            render,
-          }:
-          ''
-            ($prev - $names) as $stale
-            | .${key} = (
-                ((.${key} // {}) | with_entries(select(.key as $k | $stale | index($k) | not)))
-                + $stdio${
-                  lib.concatStrings (
-                    lib.mapAttrsToList (
-                      name: _:
-                      "\n    + (if ${mcpJqRef name} == \"\" then {} else {${builtins.toJSON name}: ${render name}} end)"
-                    ) http
-                  )
-                }
-              )
-          '';
-        claudeMcpJqProgram = mcpJqMerge {
-          key = "mcpServers";
-          http = claudeMcpHttp;
-          render = name: "{type: \"http\", url: ${mcpJqRef name}}";
-        };
-        claudeManagedStateFile = "${config.xdg.stateHome}/agent-mcp/claude-managed-servers.json";
-
-        # Codex gets the same merge into the mcp_servers table of
-        # ~/.codex/config.toml (remarshal round-trips TOML through JSON):
-        # codex's own writes — plugin installs, project trust, model choice —
-        # share that file and must survive.
-        codexMcpServers = mcpServersFor "codex";
-        codexMcpNamesJson = builtins.toJSON (lib.attrNames codexMcpServers);
-        codexMcpStdioJson = builtins.toJSON (
-          lib.mapAttrs (_: srv: {
-            command = builtins.head srv.command;
-            args = builtins.tail srv.command;
-          }) (lib.filterAttrs (_: srv: srv.transport == "stdio") codexMcpServers)
-        );
-        codexMcpHttp = lib.filterAttrs (_: srv: srv.transport == "http") codexMcpServers;
-        # Static fields per http server; the URL joins them at activation.
-        codexMcpHttpJson = builtins.toJSON (
-          lib.mapAttrs (
-            _: srv:
-            lib.optionalAttrs (srv ? bearerEnv) { bearer_token_env_var = srv.bearerEnv; }
-            // lib.optionalAttrs (srv ? headersEnv) { env_http_headers = srv.headersEnv; }
-          ) codexMcpHttp
-        );
-        # Each plugin's bundled MCP server (named after the plugin) is disabled
-        # in favour of the registry entry; the config key is <plugin>@<market>,
-        # which is why memini's README form `plugins.memini` would be ignored.
-        codexPluginOverridesJson = builtins.toJSON (
-          lib.listToAttrs (
-            map (p: lib.nameValuePair p.id { mcp_servers.${p.plugin}.enabled = false; }) (
-              agentPluginsFor "codex"
+        mcpJqProgram = ''
+          ($prev - $names) as $stale
+          | .mcpServers = (
+              ((.mcpServers // {}) | with_entries(select(.key as $k | $stale | index($k) | not)))
+              + $stdio${
+                lib.concatStrings (
+                  lib.mapAttrsToList (
+                    name: _:
+                    "\n    + (if ${mcpJqRef name} == \"\" then {} else {${builtins.toJSON name}: {type: \"http\", url: ${mcpJqRef name}}} end)"
+                  ) mcpHttp
+                )
+              }
             )
-          )
-        );
-        codexMcpJqProgram =
-          mcpJqMerge {
-            key = "mcp_servers";
-            http = codexMcpHttp;
-            render = name: "($http[${builtins.toJSON name}] + {url: ${mcpJqRef name}})";
-          }
-          + "| .plugins = ((.plugins // {}) * $plugins)";
-        codexManagedStateFile = "${config.xdg.stateHome}/agent-mcp/codex-managed-servers.json";
+        '';
+        claudeManagedStateFile = "${config.xdg.stateHome}/agent-mcp/claude-managed-servers.json";
 
         # Plugin install genuinely needs the network and the claude CLI; it
         # runs from a user service, exits before any CLI launch when nothing
@@ -369,7 +252,7 @@
                 if ${pluginMissing p}; then
                   missing=1
                 fi
-              '') (agentPluginsFor "claude-code")}
+              '') agentPlugins}
               if [ "$missing" -eq 0 ]; then
                 exit 0
               fi
@@ -382,62 +265,9 @@
                 fi
                 sleep 5
               done
-              ${lib.concatMapStrings install (agentPluginsFor "claude-code")}
+              ${lib.concatMapStrings install agentPlugins}
             '';
         };
-
-        # Same shape for Codex. `codex plugin` needs no login, but the CLI still
-        # stays out of activation; the gate is the plugin's install root.
-        codexPluginsInstall = pkgs.writeShellApplication {
-          name = "codex-plugins-install";
-          runtimeInputs = with pkgs; [
-            coreutils
-            curl
-            git
-          ];
-          text =
-            let
-              plugins = agentPluginsFor "codex";
-              installRoot = p: "$HOME/.codex/plugins/cache/${pluginMarketplaceName p}/${p.plugin}";
-              install = p: ''
-                if [ ! -d "${installRoot p}" ]; then
-                  ${codexBin} plugin marketplace add ${lib.escapeShellArg p.marketplace} >/dev/null
-                  ${codexBin} plugin add ${lib.escapeShellArg p.id} >/dev/null
-                fi
-              '';
-            in
-            ''
-              missing=0
-              ${lib.concatMapStrings (p: ''
-                if [ ! -d "${installRoot p}" ]; then
-                  missing=1
-                fi
-              '') plugins}
-              if [ "$missing" -eq 0 ]; then
-                exit 0
-              fi
-              tries=24
-              until curl -s -o /dev/null --max-time 5 https://github.com/; do
-                tries=$((tries - 1))
-                if [ "$tries" -le 0 ]; then
-                  echo "github.com unreachable; leaving Codex plugin install for next login" >&2
-                  exit 0
-                fi
-                sleep 5
-              done
-              ${lib.concatMapStrings install plugins}
-            '';
-        };
-
-        # Codex has no plugin auto-update: re-adding an installed plugin
-        # reinstalls it from the refreshed marketplace snapshot.
-        codexPluginsUpdate = pkgs.writeShellScriptBin "codex-plugins-update" ''
-          set -eu
-          ${codexBin} plugin marketplace upgrade
-          ${lib.concatMapStrings (p: "${codexBin} plugin add ${lib.escapeShellArg p.id}\n") (
-            agentPluginsFor "codex"
-          )}
-        '';
       in
       {
         home.activation.agentMcpClaudeCode =
@@ -451,7 +281,7 @@
                 echo "Skipping Claude Code MCP wiring during dry run"
               else
                 ${sourceAgentEnv}
-                ${mcpUrlGuards "Claude Code" claudeMcpHttp}
+                ${mcpUrlGuards}
                 # 0600 throughout: the file holds oauthAccount; a bare
                 # redirect under the service's 022 umask would leave 0644.
                 claude_json="$HOME/.claude.json"
@@ -467,11 +297,11 @@
                 tmp="$claude_json.tmp"
                 ${pkgs.coreutils}/bin/install -m 600 /dev/null "$tmp"
                 if ${pkgs.jq}/bin/jq \
-                  --argjson stdio ${lib.escapeShellArg claudeMcpStdioJson} \
-                  --argjson names ${lib.escapeShellArg claudeMcpNamesJson} \
+                  --argjson stdio ${lib.escapeShellArg mcpStdioJson} \
+                  --argjson names ${lib.escapeShellArg mcpNamesJson} \
                   --argjson prev "$prev" \
-                  ${mcpJqArgs claudeMcpHttp} \
-                  ${lib.escapeShellArg claudeMcpJqProgram} \
+                  ${mcpJqArgs} \
+                  ${lib.escapeShellArg mcpJqProgram} \
                   "$claude_json" > "$tmp"; then
                   # No-op merges leave the inode alone: the claude CLI rewrites
                   # this file itself, so replace it only when content changed.
@@ -481,60 +311,9 @@
                     ${pkgs.coreutils}/bin/mv "$tmp" "$claude_json"
                   fi
                   ${pkgs.coreutils}/bin/mkdir -p "$(${pkgs.coreutils}/bin/dirname ${lib.escapeShellArg claudeManagedStateFile})"
-                  printf '%s\n' ${lib.escapeShellArg claudeMcpNamesJson} > ${lib.escapeShellArg claudeManagedStateFile}
+                  printf '%s\n' ${lib.escapeShellArg mcpNamesJson} > ${lib.escapeShellArg claudeManagedStateFile}
                 else
                   echo "WARNING: could not update $claude_json (invalid JSON?); leaving it unchanged" >&2
-                  ${pkgs.coreutils}/bin/rm -f "$tmp"
-                fi
-              fi
-            '';
-
-        home.activation.agentMcpCodex =
-          lib.hm.dag.entryAfter
-            [
-              "retrieveOpnixSecrets"
-              "writeBoundary"
-            ]
-            ''
-              if [ -n "''${DRY_RUN_CMD:-}" ]; then
-                echo "Skipping Codex MCP wiring during dry run"
-              else
-                ${sourceAgentEnv}
-                ${mcpUrlGuards "Codex" codexMcpHttp}
-                codex_toml="$HOME/.codex/config.toml"
-                ${pkgs.coreutils}/bin/mkdir -p "$HOME/.codex"
-                if [ ! -e "$codex_toml" ]; then
-                  ${pkgs.coreutils}/bin/install -m 600 /dev/null "$codex_toml"
-                fi
-                prev='[]'
-                if [ -s ${lib.escapeShellArg codexManagedStateFile} ]; then
-                  prev="$(${pkgs.jq}/bin/jq -c 'if type == "array" then . else [] end' \
-                    ${lib.escapeShellArg codexManagedStateFile} 2>/dev/null || echo '[]')"
-                fi
-                tmp="$codex_toml.tmp"
-                ${pkgs.coreutils}/bin/install -m 600 /dev/null "$tmp"
-                if ${remarshalBin} --if toml --of json "$codex_toml" \
-                  | ${pkgs.jq}/bin/jq \
-                    --argjson stdio ${lib.escapeShellArg codexMcpStdioJson} \
-                    --argjson http ${lib.escapeShellArg codexMcpHttpJson} \
-                    --argjson plugins ${lib.escapeShellArg codexPluginOverridesJson} \
-                    --argjson names ${lib.escapeShellArg codexMcpNamesJson} \
-                    --argjson prev "$prev" \
-                    ${mcpJqArgs codexMcpHttp} \
-                    ${lib.escapeShellArg codexMcpJqProgram} \
-                  | ${remarshalBin} --if json --of toml > "$tmp"; then
-                  # The URLs embed the opnix-sourced domain and codex rewrites
-                  # the file 0644, so re-tighten even on a no-op merge.
-                  if ${pkgs.diffutils}/bin/cmp -s "$tmp" "$codex_toml"; then
-                    ${pkgs.coreutils}/bin/rm -f "$tmp"
-                    ${pkgs.coreutils}/bin/chmod 600 "$codex_toml"
-                  else
-                    ${pkgs.coreutils}/bin/mv "$tmp" "$codex_toml"
-                  fi
-                  ${pkgs.coreutils}/bin/mkdir -p "$(${pkgs.coreutils}/bin/dirname ${lib.escapeShellArg codexManagedStateFile})"
-                  printf '%s\n' ${lib.escapeShellArg codexMcpNamesJson} > ${lib.escapeShellArg codexManagedStateFile}
-                else
-                  echo "WARNING: could not update $codex_toml (invalid TOML?); leaving it unchanged" >&2
                   ${pkgs.coreutils}/bin/rm -f "$tmp"
                 fi
               fi
@@ -545,15 +324,6 @@
           Service = {
             Type = "oneshot";
             ExecStart = lib.getExe claudePluginsInstall;
-          };
-          Install.WantedBy = [ "default.target" ];
-        };
-
-        systemd.user.services.codex-plugins = {
-          Unit.Description = "Codex plugin install";
-          Service = {
-            Type = "oneshot";
-            ExecStart = lib.getExe codexPluginsInstall;
           };
           Install.WantedBy = [ "default.target" ];
         };
@@ -583,8 +353,6 @@
 
         home.packages = with pkgs; [
           claudeCodeWrapper
-          codexWrapper
-          codexPluginsUpdate
           mcp-nixos
         ];
       };
