@@ -88,6 +88,9 @@
                 echo "ERROR: Cannot read OpNix token at ${opnixTokenFile}" >&2
                 exit 1
               fi
+            # At boot this runs before the network is up; a fetch only delays the greeter.
+            elif [ -z "$(${pkgs.iproute2}/bin/ip route show default)" ] && have_homeops_mcp_secrets; then
+              echo "No network yet; using existing HomeOps MCP secrets"
             else
               echo "Processing config file: ${homeopsMcpOpnixConfig}"
               if ${opnixPackage}/bin/opnix secret \
