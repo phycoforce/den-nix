@@ -16,6 +16,8 @@
     "udev.log_level=3"
     "rd.udev.log_level=3"
     "rd.systemd.show_status=auto"
+    # The CachyOS kernel enables zswap by default, which would compress in front of zram.
+    "zswap.enabled=0"
   ];
 
   zramSwap.enable = true;
