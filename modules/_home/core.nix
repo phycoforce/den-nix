@@ -99,6 +99,11 @@ in
       ControlPersist = "no";
     };
     settings."aionios.internal unifi.internal 10.0.50.241" = onePasswordSshKey;
+    settings."steam-machine 10.0.10.38" = onePasswordSshKey // {
+      HostName = "10.0.10.38";
+      HostKeyAlias = "steam-machine";
+      User = "root";
+    };
     # Hetzner VPS: WireGuard tunnel from home (TRUSTED only), tailnet from anywhere.
     settings."vps.internal 10.255.0.2" = vpsSsh;
     settings."german-vps german-vps.tailba8af.ts.net 100.120.185.89" = vpsSsh // {
