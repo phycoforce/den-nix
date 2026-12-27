@@ -28,19 +28,33 @@
       }:
       let
         krewRoot = "${config.home.homeDirectory}/.krew";
-        # Plugins from a non-default index are named "<index>/<name>" below.
-        krewIndexes = {
-          kopiur = "https://github.com/home-operations/kopiur.git";
-        };
         krewPlugins = [
           "browse-pvc"
           "cert-manager"
           "cnpg"
-          "kopiur/kopiur"
+          "kopiur"
           "node-shell"
           "rook-ceph"
           "view-secret"
         ];
+        # A user service, not activation: installs need the network, and a failure
+        # there would abort every later activation step.
+        krewInstall = pkgs.writeShellApplication {
+          name = "krew-plugins-install";
+          runtimeInputs = with pkgs; [
+            git
+            krew
+          ];
+          text = ''
+            missing=()
+            for plugin in ${lib.escapeShellArgs krewPlugins}; do
+              [ -e "$KREW_ROOT/receipts/$plugin.yaml" ] || missing+=("$plugin")
+            done
+            [ "''${#missing[@]}" -gt 0 ] || exit 0
+            krew update
+            krew install "''${missing[@]}"
+          '';
+        };
         kubectlKrew = pkgs.writeShellScriptBin "kubectl-krew" ''
           exec ${pkgs.krew}/bin/krew "$@"
         '';
@@ -65,35 +79,21 @@
         ];
         home.sessionVariables.KREW_ROOT = krewRoot;
 
-        home.activation.krewPlugins = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-          export KREW_ROOT="${krewRoot}"
-          export PATH="${krewRoot}/bin:${pkgs.krew}/bin:${pkgs.kubectl}/bin:$PATH"
-
-          ${pkgs.coreutils}/bin/mkdir -p "$KREW_ROOT"
-
-          existingIndexes="$(${pkgs.krew}/bin/krew index list 2>/dev/null || true)"
-          ${lib.concatStrings (
-            lib.mapAttrsToList (name: url: ''
-              if ! printf '%s\n' "$existingIndexes" | ${pkgs.gnugrep}/bin/grep -q '^${name}[[:space:]]'; then
-                ${pkgs.krew}/bin/krew index add ${lib.escapeShellArg name} ${lib.escapeShellArg url}
-              fi
-            '') krewIndexes
-          )}
-          installed="$(${pkgs.krew}/bin/krew list 2>/dev/null || true)"
-          missing=()
-          for plugin in ${lib.escapeShellArgs krewPlugins}; do
-            if ! printf '%s\n' "$installed" | ${pkgs.gnugrep}/bin/grep -qx "$plugin"; then
-              missing+=("$plugin")
-            fi
-          done
-
-          if [ "''${#missing[@]}" -gt 0 ]; then
-            ${pkgs.krew}/bin/krew update
-            for plugin in "''${missing[@]}"; do
-              ${pkgs.krew}/bin/krew install "$plugin"
-            done
-          fi
-        '';
+        systemd.user.services.krew-plugins = {
+          Unit = {
+            Description = "krew plugin install";
+            StartLimitIntervalSec = 3600;
+            StartLimitBurst = 5;
+          };
+          Service = {
+            Type = "oneshot";
+            Environment = "KREW_ROOT=${krewRoot}";
+            ExecStart = lib.getExe krewInstall;
+            Restart = "on-failure";
+            RestartSec = 60;
+          };
+          Install.WantedBy = [ "default.target" ];
+        };
 
         programs.gh.enable = true;
 
