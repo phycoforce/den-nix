@@ -117,14 +117,18 @@ in
             "gtk4"
             "niri"
           ];
-          # Both need a client-side counterpart, because the engine renders
-          # only where the output directory's parent already exists: discord
-          # into ~/.config/vesktop/themes (created by modules/communication.nix
-          # — the template's other clients therefore leave no stray dirs), and
-          # vscode into an installed NoctaliaTheme extension (installed by
-          # modules/development.nix). tests.nix guards both ids.
+          # discord and vscode need a client-side counterpart, because the
+          # engine renders only where the output directory's parent already
+          # exists: discord into ~/.config/vesktop/themes (created by
+          # modules/communication.nix — the template's other clients therefore
+          # leave no stray dirs), and vscode into an installed NoctaliaTheme
+          # extension (installed by modules/development.nix). tests.nix guards
+          # those two ids. claude-code is selected once through /theme;
+          # thunderbird wires its own profiles but reads colors only at startup.
           community_ids = [
+            "claude-code"
             "discord"
+            "thunderbird"
             "vscode"
           ];
         };
