@@ -9,11 +9,26 @@
     ];
 
     provides.to-hosts.nixos = {
-      # forceLoginMethod is only honored via managed settings, not
-      # ~/.claude/settings.json. "claudeai" = subscription, "console" = API;
-      # a backstop against silently falling back to API billing.
+      # A layer claude reads and never writes. Claude Code installs the enabled
+      # plugins itself at session start.
       environment.etc."claude-code/managed-settings.json".text = builtins.toJSON {
+        # Only honored here. "claudeai" = subscription, "console" = API; a
+        # backstop against silently falling back to API billing.
         forceLoginMethod = "claudeai";
+        # sessionUrl is separate from the credit lines: it drops the session link.
+        attribution = {
+          commit = "";
+          pr = "";
+          sessionUrl = false;
+        };
+        extraKnownMarketplaces.memini = {
+          source = {
+            source = "git";
+            url = "https://github.com/eleboucher/memini.git";
+          };
+          autoUpdate = true;
+        };
+        enabledPlugins."memini@memini" = true;
       };
     };
 
@@ -135,21 +150,9 @@
           };
         };
 
-        # Plugins are installed by the claude CLI, so this is an
-        # install-if-missing list rather than declarative state. `id` is
-        # <plugin>@<marketplace name>.
-        agentPlugins = [
-          {
-            id = "memini@memini";
-            plugin = "memini";
-            marketplace = "https://github.com/eleboucher/memini";
-          }
-        ];
-
         claudeCodeWrapper = pkgs.writeShellScriptBin "claude" ''
           ${sourceAgentEnv}
           export PATH=${lib.escapeShellArg agentRuntimePath}:$PATH
-          export FORCE_AUTOUPDATE_PLUGINS=1
           exec ${claudeBin} "$@"
         '';
 
@@ -220,54 +223,6 @@
             )
         '';
         claudeManagedStateFile = "${config.xdg.stateHome}/agent-mcp/claude-managed-servers.json";
-
-        # Plugin install genuinely needs the network and the claude CLI; it
-        # runs from a user service, exits before any CLI launch when nothing
-        # is missing, and (since user units cannot order on the system
-        # network-online.target) probes real API reachability first.
-        claudePluginsInstall = pkgs.writeShellApplication {
-          name = "claude-code-plugins-install";
-          runtimeInputs = with pkgs; [
-            coreutils
-            curl
-            git
-            jq
-          ];
-          text =
-            let
-              pluginMissing =
-                p:
-                "! jq -e --arg id ${lib.escapeShellArg p.id} '.plugins | has($id)' \"$plugins_state\" >/dev/null 2>&1";
-              install = p: ''
-                if ${pluginMissing p}; then
-                  ${claudeBin} plugin marketplace add ${lib.escapeShellArg p.marketplace} >/dev/null
-                  ${claudeBin} plugin install ${lib.escapeShellArg p.plugin} >/dev/null
-                fi
-              '';
-            in
-            ''
-              plugins_state="$HOME/.claude/plugins/installed_plugins.json"
-              missing=0
-              ${lib.concatMapStrings (p: ''
-                if ${pluginMissing p}; then
-                  missing=1
-                fi
-              '') agentPlugins}
-              if [ "$missing" -eq 0 ]; then
-                exit 0
-              fi
-              tries=24
-              until curl -s -o /dev/null --max-time 5 https://api.anthropic.com/; do
-                tries=$((tries - 1))
-                if [ "$tries" -le 0 ]; then
-                  echo "api.anthropic.com unreachable; leaving Claude Code plugin install for next login" >&2
-                  exit 0
-                fi
-                sleep 5
-              done
-              ${lib.concatMapStrings install agentPlugins}
-            '';
-        };
       in
       {
         home.activation.agentMcpClaudeCode =
@@ -318,38 +273,6 @@
                 fi
               fi
             '';
-
-        systemd.user.services.claude-code-plugins = {
-          Unit.Description = "Claude Code plugin install";
-          Service = {
-            Type = "oneshot";
-            ExecStart = lib.getExe claudePluginsInstall;
-          };
-          Install.WantedBy = [ "default.target" ];
-        };
-
-        # Claude Code writes runtime state back into ~/.claude/settings.json, so
-        # it cannot be a store symlink: merge only our keys and leave the rest
-        # mutable. Empty attribution strings drop the commit/PR credit lines;
-        # sessionUrl false is separate and drops the Claude-Session link.
-        home.activation.agentSettingsClaudeCode = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-          if [ -n "''${DRY_RUN_CMD:-}" ]; then
-            echo "Skipping Claude Code settings.json attribution merge during dry run"
-          else
-            settings="$HOME/.claude/settings.json"
-            ${pkgs.coreutils}/bin/mkdir -p "$(${pkgs.coreutils}/bin/dirname "$settings")"
-            if [ ! -s "$settings" ]; then
-              echo '{}' > "$settings"
-            fi
-            tmp="$settings.tmp"
-            if ${pkgs.jq}/bin/jq '.attribution = { commit: "", pr: "", sessionUrl: false }' "$settings" > "$tmp"; then
-              ${pkgs.coreutils}/bin/mv "$tmp" "$settings"
-            else
-              echo "WARNING: could not update $settings (invalid JSON?); leaving it unchanged" >&2
-              ${pkgs.coreutils}/bin/rm -f "$tmp"
-            fi
-          fi
-        '';
 
         home.packages = with pkgs; [
           claudeCodeWrapper

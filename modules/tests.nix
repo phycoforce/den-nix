@@ -59,10 +59,6 @@
           ok = !activationCalls "claude";
           why = "an activation step runs claude: an OAuth refresh against an unreachable API loses the login";
         };
-        claude-plugins-user-service = {
-          ok = aaron.systemd.user.services ? claude-code-plugins;
-          why = "claude plugin installs belong in a reachability-gated user service";
-        };
         noctalia-community-templates = {
           ok = lib.all (id: lib.elem id templateIds) [
             "discord"
