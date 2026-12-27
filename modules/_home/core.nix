@@ -16,7 +16,6 @@ let
     HostKeyAlias = "german-vps";
     User = "aaron";
   };
-  starshipConfigPath = import ./starship-config-path.nix config;
   starshipSettings = {
     add_newline = true;
     command_timeout = 200;
@@ -181,11 +180,11 @@ in
   programs.starship = {
     enable = true;
     enableBashIntegration = true;
-    configPath = starshipConfigPath;
+    configPath = "${config.xdg.configHome}/noctalia/starship.toml";
   };
 
   home.activation.starshipNoctaliaConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    configFile="${starshipConfigPath}"
+    configFile="${config.programs.starship.configPath}"
     baseConfig="${starshipBaseConfig}"
     markerBegin='# >>> NOCTALIA STARSHIP PALETTE >>>'
     markerEnd='# <<< NOCTALIA STARSHIP PALETTE <<<'

@@ -6,7 +6,6 @@
 }:
 let
   noctaliaMsg = "noctalia msg";
-  starshipConfigPath = import ./starship-config-path.nix config;
   niriNoctaliaConfig = pkgs.writeText "niri-noctalia.kdl" ''
     layout {
         focus-ring {
@@ -232,7 +231,7 @@ in
           QT_QPA_PLATFORM "wayland"
           QT_QPA_PLATFORMTHEME "gtk3"
           QT_WAYLAND_DISABLE_WINDOWDECORATION "1"
-          STARSHIP_CONFIG "${starshipConfigPath}"
+          STARSHIP_CONFIG "${config.programs.starship.configPath}"
           XCURSOR_SIZE "24"
           XCURSOR_THEME "capitaine-cursors"
           XDG_CURRENT_DESKTOP "niri:GNOME"

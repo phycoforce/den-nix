@@ -25,10 +25,7 @@
         ...
       }:
       let
-        homeopsMcp = import ./_home/homeops-mcp-paths.nix config;
-        homeopsMcpSecretDomainPath = homeopsMcp.secretDomain;
-        homeopsMcpSecretDomain2Path = homeopsMcp.secretDomain2;
-        homeopsMcpMeminiApiKeyPath = homeopsMcp.meminiApiKey;
+        inherit (config.programs.onepassword-secrets) secretPaths;
 
         # Ahead-of-channel manifest from nixpkgs master; inert (delete it) once the pin catches up.
         claudeCodeManifest = lib.importJSON ./_home/claude-code-manifest.json;
@@ -45,16 +42,16 @@
         # MCP secrets stay out of the Nix store and out of the session
         # environment while wrappers and generated config still agree.
         agentEnvLoader = pkgs.writeText "agent-mcp-env" ''
-          if [ -r ${lib.escapeShellArg homeopsMcpSecretDomainPath} ]; then
-            export HOMEOPS_SECRET_DOMAIN="$(${pkgs.coreutils}/bin/tr -d '\r\n' < ${lib.escapeShellArg homeopsMcpSecretDomainPath})"
+          if [ -r ${lib.escapeShellArg secretPaths.secretDomain} ]; then
+            export HOMEOPS_SECRET_DOMAIN="$(${pkgs.coreutils}/bin/tr -d '\r\n' < ${lib.escapeShellArg secretPaths.secretDomain})"
           fi
 
-          if [ -r ${lib.escapeShellArg homeopsMcpSecretDomain2Path} ]; then
-            export HOMEOPS_SECRET_DOMAIN_2="$(${pkgs.coreutils}/bin/tr -d '\r\n' < ${lib.escapeShellArg homeopsMcpSecretDomain2Path})"
+          if [ -r ${lib.escapeShellArg secretPaths.secretDomain2} ]; then
+            export HOMEOPS_SECRET_DOMAIN_2="$(${pkgs.coreutils}/bin/tr -d '\r\n' < ${lib.escapeShellArg secretPaths.secretDomain2})"
           fi
 
-          if [ -r ${lib.escapeShellArg homeopsMcpMeminiApiKeyPath} ]; then
-            export MEMINI_API_KEY="$(${pkgs.coreutils}/bin/tr -d '\r\n' < ${lib.escapeShellArg homeopsMcpMeminiApiKeyPath})"
+          if [ -r ${lib.escapeShellArg secretPaths.meminiApiKey} ]; then
+            export MEMINI_API_KEY="$(${pkgs.coreutils}/bin/tr -d '\r\n' < ${lib.escapeShellArg secretPaths.meminiApiKey})"
             export MEMINI_TOKEN="$MEMINI_API_KEY"
           fi
 

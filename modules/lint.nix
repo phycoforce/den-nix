@@ -34,6 +34,8 @@
           };
         };
 
+        nixfmt.enable = true;
+
         actionlint.enable = true;
 
         # Enforce .editorconfig across all file types, not just *.nix.

@@ -15,8 +15,8 @@ permissions:
   contents: read
 
 jobs:
-  lint:
-    name: lint
+  check:
+    name: check
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -29,64 +29,19 @@ jobs:
         uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
           github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Nix store cache
-        uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
-        with:
-          diagnostic-endpoint: ""
-          use-flakehub: false
-      - name: Check formatting
-        run: git ls-files -z '*.nix' | xargs -0 nix --accept-flake-config fmt -- --check
-      - name: Lint (statix, deadnix, actionlint, editorconfig, typos, zizmor)
-        run: nix build .#checks.x86_64-linux.pre-commit -L --accept-flake-config
-
-  generated:
-    name: generated
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Install Nix
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Regenerate flake.nix
-        run: nix --accept-flake-config run .#write-flake
-      - name: Check generated flake.nix is in sync
-        run: git diff --exit-code flake.nix
-
-  eval:
-    name: eval
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - name: Install Nix
-        uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
-        with:
-          github_access_token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Flake.lock health
-        uses: DeterminateSystems/flake-checker-action@786422608c7bded2bbc9741ad9f91356842bf520 # v14
-        with:
-          fail-mode: true
       - name: Nix store cache
         uses: DeterminateSystems/magic-nix-cache-action@84c0677f58dcedf3b91f8223ce36a9ea5b3c84b7 # v15
         with:
           diagnostic-endpoint: ""
           use-flakehub: false
       - name: Flake check
-        run: nix flake check --accept-flake-config
-      # Ordinary PRs only: elsewhere the real `build` job subsumes this.
-      - name: Dry-run host build
-        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'renovate/')
-        run: nix build .#nixosConfigurations.temperantia.config.system.build.toplevel --dry-run --accept-flake-config
+        run: nix flake check -L --keep-going --accept-flake-config
+      # Last, and always: a stale lock must not hide a lint or eval failure.
+      - name: Flake.lock health
+        if: ${{ !cancelled() }}
+        uses: DeterminateSystems/flake-checker-action@786422608c7bded2bbc9741ad9f91356842bf520 # v14
+        with:
+          fail-mode: true
 
   build:
     name: build
@@ -94,7 +49,7 @@ jobs:
     permissions:
       contents: read
     # Real build only where a cache miss / breakage can appear; ordinary PRs
-    # keep the eval job's dry-run instead.
+    # keep to the evaluation in the check job.
     if: >-
       github.event_name == 'push' ||
       github.event_name == 'workflow_dispatch' ||
@@ -145,7 +100,7 @@ jobs:
   # THIS job instead - it is the only always-present status check.
   CI:
     name: CI
-    needs: [lint, generated, eval, build]
+    needs: [check, build]
     if: always()
     runs-on: ubuntu-latest
     permissions:

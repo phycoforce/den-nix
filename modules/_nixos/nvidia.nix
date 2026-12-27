@@ -11,13 +11,9 @@
   ];
 
   hardware.nvidia = {
-    modesetting.enable = true;
     nvidiaPersistenced = true;
-    nvidiaSettings = true;
     open = true;
     package = config.boot.kernelPackages.nvidiaPackages.latest;
-    powerManagement.enable = false;
-    powerManagement.finegrained = false;
   };
 
   # Generates a boot-time CDI spec so podman can use `--device nvidia.com/gpu=all`.
