@@ -37,6 +37,7 @@
       den.aspects.desktop
       den.aspects.development
       den.aspects.agents
+      den.aspects.local-llm
       den.aspects.gaming
       den.aspects.media
       den.aspects.tailscale
