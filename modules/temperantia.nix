@@ -35,6 +35,7 @@
         ./_nixos/boot.nix
         ./_nixos/cachyos-kernel.nix
         ./_nixos/cachyos-settings.nix
+        ./_nixos/fan-control.nix
         ./_nixos/nix-ld.nix
         ./_nixos/nvidia.nix
         ./_nixos/storage.nix
