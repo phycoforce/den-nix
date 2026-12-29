@@ -40,6 +40,7 @@
       den.aspects.local-llm
       den.aspects.gaming
       den.aspects.media
+      den.aspects.moonshine
       den.aspects.tailscale
     ];
 
