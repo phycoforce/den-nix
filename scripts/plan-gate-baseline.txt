@@ -8,11 +8,14 @@
 # MERGES with existing entries - an incremental cache means one
 # measurement only ever sees a delta; prune by hand when a package
 # leaves the config. BLOCK-pattern matches are never written.
-# Last measured 2026-08-04 against 1559d3daa3ec.
+# Last measured 2026-12-29 against 23bf3288d87f.
 1password
 1password-cli
+XIVLauncher
 claude-code
+ferriscope-wsi
 glibc-locales
+moonshine
 nct6687d
 nvidia-open
 nvidia-persistenced
@@ -24,4 +27,3 @@ qylock-sddm-themes-unstable
 spotify
 vscode
 winbox
-XIVLauncher
