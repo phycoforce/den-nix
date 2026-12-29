@@ -41,6 +41,16 @@
                 env = nvidiaFirst;
               }
             ];
+            # Private entries, kept out of this repo as .desktop files. No switch needed.
+            application_scanner = [
+              {
+                type = "desktop";
+                directories = [ "$HOME/.local/share/moonshine/applications" ];
+                stdout = "journal";
+                stderr = "journal";
+                env = nvidiaFirst;
+              }
+            ];
           };
         };
 
